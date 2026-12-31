@@ -1,0 +1,821 @@
+package com.example.ui
+
+import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import androidx.core.content.FileProvider
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.AuraPrimeApplication
+import com.example.data.SeedContent
+import com.example.data.local.AnalysisRecord
+import com.example.data.local.ChatMessageEntity
+import com.example.data.local.CustomHackEntity
+import com.example.data.local.DailyTaskEntity
+import com.example.data.local.HackBookmarkEntity
+import com.example.data.local.MetricLogEntity
+import com.example.data.local.PhotoEntry
+import com.example.data.local.WorkoutLogEntity
+import com.example.data.model.AiModule
+import com.example.data.model.HackItem
+import com.example.data.model.UserSettings
+import com.example.data.network.AiPrompts
+import com.example.data.network.GeminiErrorType
+import com.example.data.network.GeminiResult
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+sealed interface ConnectionTestState {
+    data object Idle : ConnectionTestState
+    data object Testing : ConnectionTestState
+    data class Connected(val model: String) : ConnectionTestState
+    data class Failed(val message: String) : ConnectionTestState
+}
+
+data class ModuleUiState(
+    val isLoading: Boolean = false,
+    val progressText: String = "",
+    val error: String? = null,
+    val errorType: GeminiErrorType? = null,
+    val isOfflineFallback: Boolean = false,
+    val previewImagePath: String? = null,
+    val isGeneratingPreview: Boolean = false,
+    val previewError: String? = null,
+)
+
+data class AskAiSheetState(
+    val isOpen: Boolean = false,
+    val module: AiModule = AiModule.SKIN,
+    val attachedContextJson: String = "",
+    val attachedPhotoPath: String? = null,
+    val quickQuestion: String = "",
+    val isSending: Boolean = false,
+    val error: String? = null,
+)
+
+class AuraViewModel(application: Application) : AndroidViewModel(application) {
+    private val app = application as AuraPrimeApplication
+    val dao = app.database.auraDao()
+    val settingsRepo = app.settingsRepo
+    val photoVault = app.photoVault
+    private val gemini = app.geminiClient
+
+    private val dateKeyFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    private val displayDateFormat = SimpleDateFormat("dd MMM", Locale.US)
+
+    val todayKey: String get() = dateKeyFormat.format(Date())
+    private fun todayDisplay(): String = displayDateFormat.format(Date())
+
+    val settings: StateFlow<UserSettings> = settingsRepo.settingsFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, UserSettings())
+
+    val visiblePhotos: StateFlow<List<PhotoEntry>> = dao.observeVisiblePhotos()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allPhotos: StateFlow<List<PhotoEntry>> = dao.observeAllPhotos()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allAnalyses: StateFlow<Map<String, AnalysisRecord>> = dao.observeAllAnalyses()
+        .map { list -> list.associateBy { it.moduleKey } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    val todayTasks: StateFlow<List<DailyTaskEntity>> = dao.observeTasksForDate(todayKey)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val recentTasks: StateFlow<List<DailyTaskEntity>> = dao.observeRecentTasks()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allMetrics: StateFlow<List<MetricLogEntity>> = dao.observeAllMetrics()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val workoutLogs: StateFlow<List<WorkoutLogEntity>> = dao.observeWorkoutLogs()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val bookmarks: StateFlow<Set<String>> = dao.observeBookmarks()
+        .map { list -> list.map { it.hackId }.toSet() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
+    val customHacks: StateFlow<List<HackItem>> = dao.observeCustomHacks()
+        .map { list ->
+            list.map {
+                HackItem(it.id, it.category, it.title, it.oneLiner, it.whyItWorks, it.apply30s, isAiGenerated = true)
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _moduleStates = MutableStateFlow<Map<String, ModuleUiState>>(emptyMap())
+    val moduleStates: StateFlow<Map<String, ModuleUiState>> = _moduleStates.asStateFlow()
+
+    private val _connectionState = MutableStateFlow<ConnectionTestState>(ConnectionTestState.Idle)
+    val connectionState: StateFlow<ConnectionTestState> = _connectionState.asStateFlow()
+
+    private val _askAiState = MutableStateFlow(AskAiSheetState())
+    val askAiState: StateFlow<AskAiSheetState> = _askAiState.asStateFlow()
+
+    private val _storageBytes = MutableStateFlow(0L)
+    val storageBytes: StateFlow<Long> = _storageBytes.asStateFlow()
+
+    private val _toastMessage = MutableStateFlow<String?>(null)
+    val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            refreshStorageBytes()
+            seedTodayTasksIfEmpty()
+        }
+    }
+
+    fun showMessage(msg: String) {
+        _toastMessage.value = msg
+    }
+
+    fun clearMessage() {
+        _toastMessage.value = null
+    }
+
+    fun refreshStorageBytes() {
+        _storageBytes.value = photoVault.getTotalStorageBytes()
+    }
+
+    fun isOnline(): Boolean = gemini.isOnline()
+
+    fun observeChat(moduleKey: String): Flow<List<ChatMessageEntity>> = dao.observeChatForModule(moduleKey)
+
+    private suspend fun seedTodayTasksIfEmpty() {
+        val current = dao.getAllTasksOnce().filter { it.dateKey == todayKey }
+        if (current.isEmpty()) {
+            val s = settingsRepo.getSettingsOnce()
+            val seeded = SeedContent.generateDefaultTasks(s.selectedGoals, todayKey)
+            dao.insertTasks(seeded)
+        }
+        // Ensure baseline metric chart has initial points if brand new
+        val existingMetrics = dao.getAllMetricsOnce()
+        if (existingMetrics.isEmpty()) {
+            val date = todayDisplay()
+            val s = settingsRepo.getSettingsOnce()
+            dao.insertMetric(MetricLogEntity(metricType = "bloat", value = s.lastBloatScore.toFloat(), dateLabel = date))
+            dao.insertMetric(MetricLogEntity(metricType = "skin", value = s.lastSkinScore.toFloat(), dateLabel = date))
+            dao.insertMetric(MetricLogEntity(metricType = "tier", value = s.baselineScore.toFloat(), dateLabel = date))
+            dao.insertMetric(MetricLogEntity(metricType = "weight", value = s.userWeightKg, dateLabel = date))
+        }
+    }
+
+    fun updateModuleState(key: String, transform: (ModuleUiState) -> ModuleUiState) {
+        val map = _moduleStates.value.toMutableMap()
+        map[key] = transform(map[key] ?: ModuleUiState())
+        _moduleStates.value = map
+    }
+
+    fun createCameraCaptureUri(): Pair<Uri, File> {
+        val file = photoVault.createCameraOutputFile()
+        val uri = FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", file)
+        return uri to file
+    }
+
+    fun savePhotoAndAnalyze(
+        uri: Uri,
+        module: AiModule,
+        tag: String = module.key,
+        extraContext: String = "",
+        skipAiIfNoKey: Boolean = false,
+    ) {
+        viewModelScope.launch {
+            updateModuleState(module.key) {
+                it.copy(isLoading = true, progressText = "Photo 1024px pe compress kar raha hoon…", error = null, errorType = null)
+            }
+            try {
+                val (path, bytes) = photoVault.saveCompressedFromUri(uri, tag)
+                val photoId = dao.insertPhoto(
+                    PhotoEntry(
+                        filePath = path,
+                        tag = tag,
+                        dateLabel = todayDisplay(),
+                        fileSizeBytes = bytes,
+                    )
+                )
+                refreshStorageBytes()
+                val s = settingsRepo.getSettingsOnce()
+                if (skipAiIfNoKey && !s.hasApiKey) {
+                    updateModuleState(module.key) { it.copy(isLoading = false, progressText = "") }
+                    showMessage("Photo vault me save ho gayi. AI scan ke liye API key add karo.")
+                    return@launch
+                }
+                if (photoId > 0) {
+                    runModuleAnalysis(module = module, photoPath = path, extraContext = extraContext, feedbackAngle = 0)
+                }
+            } catch (e: Exception) {
+                updateModuleState(module.key) {
+                    it.copy(
+                        isLoading = false,
+                        progressText = "",
+                        error = e.localizedMessage ?: "Photo load karne me problem aayi.",
+                        errorType = GeminiErrorType.PHOTO_ISSUE
+                    )
+                }
+            }
+        }
+    }
+
+    fun saveOnboardingPhoto(uri: Uri, tag: String, onSaved: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                val (path, bytes) = photoVault.saveCompressedFromUri(uri, tag)
+                dao.insertPhoto(PhotoEntry(filePath = path, tag = tag, dateLabel = todayDisplay(), fileSizeBytes = bytes))
+                refreshStorageBytes()
+                path
+            }.onSuccess { onSaved(it) }
+                .onFailure { showMessage(it.localizedMessage ?: "Photo save nahi hui") }
+        }
+    }
+
+    fun runModuleAnalysis(
+        module: AiModule,
+        photoPath: String? = null,
+        extraContext: String = "",
+        feedbackAngle: Int = 0,
+    ) {
+        viewModelScope.launch {
+            val s = settingsRepo.getSettingsOnce()
+            val cached = dao.getAnalysis(module.key)
+            val resolvedPhotoPath = photoPath ?: cached?.photoPath
+
+            if (!gemini.isOnline()) {
+                updateModuleState(module.key) {
+                    it.copy(
+                        isLoading = false,
+                        isOfflineFallback = cached != null,
+                        error = if (cached != null) "Offline ho — cached last result dikha raha hai." else "Offline ho bhai. Internet on karke retry karo.",
+                        errorType = GeminiErrorType.OFFLINE,
+                    )
+                }
+                return@launch
+            }
+
+            if (!s.hasApiKey) {
+                updateModuleState(module.key) {
+                    it.copy(
+                        isLoading = false,
+                        error = "API key add karo — Settings → AI Engine kholo.",
+                        errorType = GeminiErrorType.MISSING_KEY,
+                    )
+                }
+                return@launch
+            }
+
+            val loadingCopy = when (module) {
+                AiModule.DEBLOAT -> "Puffiness aur lymph zones map kar raha hoon…"
+                AiModule.SKIN -> "Acne, pores aur barrier scan ho raha hai…"
+                AiModule.TIER -> "Jawline, ratios aur tier honestly rate kar raha hoon…"
+                AiModule.TEETH -> "Shade scale (A1-B1) aur stains check ho rahe hain…"
+                AiModule.HAIRSTYLE -> "Face shape aur hairline map kar raha hoon…"
+                AiModule.BEARD -> "Beard density aur jawline line map ho rahi hai…"
+                AiModule.AUDIT -> "Brutal look-killers rank kar raha hoon…"
+                AiModule.GYM -> "Body fat % aur build estimate kar raha hoon…"
+                else -> "${module.title} analyze kar raha hoon…"
+            }
+            updateModuleState(module.key) {
+                it.copy(isLoading = true, progressText = loadingCopy, error = null, errorType = null, isOfflineFallback = false)
+            }
+
+            val imageList = if (!resolvedPhotoPath.isNullOrBlank() && File(resolvedPhotoPath).exists()) {
+                runCatching { listOf(photoVault.fileToCompressedBase64(resolvedPhotoPath)) }.getOrDefault(emptyList())
+            } else emptyList()
+
+            val sys = AiPrompts.baseSystemInstruction(
+                s,
+                angleNote = when (feedbackAngle) {
+                    1 -> "User ko pichla plan boring laga. Fresh, unconventional but safe high-ROI strategy do."
+                    2 -> "Time-saver minimal version do."
+                    else -> ""
+                }
+            )
+            val prompt = AiPrompts.modulePrompt(module, extraContext, feedbackAngle)
+
+            when (val res = gemini.generateStructuredAnalysis(s, module.key, sys, prompt, imageList)) {
+                is GeminiResult.Success -> {
+                    val jsonObj = runCatching { JSONObject(res.data) }.getOrNull()
+                    val photoErr = jsonObj?.optString("error_photo").orEmpty()
+                    if (photoErr.isNotBlank()) {
+                        val reason = jsonObj?.optString("reason")
+                            ?.ifBlank { "Photo clear nahi hai, dobara lo." }
+                            ?: "Photo clear nahi hai, dobara lo."
+                        updateModuleState(module.key) {
+                            it.copy(isLoading = false, progressText = "", error = reason, errorType = GeminiErrorType.PHOTO_ISSUE)
+                        }
+                        return@launch
+                    }
+
+                    val primaryScore = extractScore(module, jsonObj)
+                    val faceShape = jsonObj?.optString("face_shape").takeIf { !it.isNullOrBlank() }
+                    dao.upsertAnalysis(
+                        AnalysisRecord(
+                            moduleKey = module.key,
+                            jsonResult = res.data,
+                            photoPath = resolvedPhotoPath,
+                            modelUsed = res.modelUsed,
+                            primaryScore = primaryScore,
+                            timestampMs = System.currentTimeMillis(),
+                            feedbackAngle = feedbackAngle,
+                        )
+                    )
+                    settingsRepo.recordModuleScan(module.key, primaryScore, faceShape)
+                    if (primaryScore != null) {
+                        when (module) {
+                            AiModule.DEBLOAT -> dao.insertMetric(MetricLogEntity(metricType = "bloat", value = primaryScore.toFloat(), dateLabel = todayDisplay()))
+                            AiModule.SKIN -> dao.insertMetric(MetricLogEntity(metricType = "skin", value = primaryScore.toFloat(), dateLabel = todayDisplay()))
+                            AiModule.TIER -> {
+                                dao.insertMetric(MetricLogEntity(metricType = "tier", value = primaryScore.toFloat(), dateLabel = todayDisplay()))
+                                val tier = jsonObj?.optString("tier").orEmpty().ifBlank { "MTN" }
+                                settingsRepo.updateBaselineTier(tier, primaryScore)
+                            }
+                            else -> Unit
+                        }
+                    }
+                    settingsRepo.addXp(30)
+                    updateModuleState(module.key) { it.copy(isLoading = false, progressText = "", error = null) }
+                    showMessage("${module.title} updated · +30 XP")
+                }
+                is GeminiResult.Error -> {
+                    updateModuleState(module.key) {
+                        it.copy(
+                            isLoading = false,
+                            progressText = "",
+                            error = res.message,
+                            errorType = res.errorType,
+                            isOfflineFallback = res.errorType == GeminiErrorType.OFFLINE && cached != null,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun generateUpgradedPreview(module: AiModule, photoPath: String, prompt: String) {
+        viewModelScope.launch {
+            val s = settingsRepo.getSettingsOnce()
+            if (!s.hasApiKey) {
+                updateModuleState(module.key) { it.copy(previewError = "API key add karo Settings me.") }
+                return@launch
+            }
+            updateModuleState(module.key) { it.copy(isGeneratingPreview = true, previewError = null) }
+            try {
+                val b64 = photoVault.fileToCompressedBase64(photoPath, maxDimension = 768, quality = 78)
+                when (val res = gemini.generateImagePreview(s, b64, prompt)) {
+                    is GeminiResult.Success -> {
+                        val (savedPath, size) = photoVault.saveBase64Image(res.data, "${module.key}_preview")
+                        dao.insertPhoto(PhotoEntry(filePath = savedPath, tag = "${module.key}_preview", dateLabel = todayDisplay(), fileSizeBytes = size, note = "AI 'Aise dikhoge' preview"))
+                        refreshStorageBytes()
+                        updateModuleState(module.key) { it.copy(isGeneratingPreview = false, previewImagePath = savedPath, previewError = null) }
+                    }
+                    is GeminiResult.Error -> {
+                        updateModuleState(module.key) { it.copy(isGeneratingPreview = false, previewError = res.message) }
+                    }
+                }
+            } catch (e: Exception) {
+                updateModuleState(module.key) { it.copy(isGeneratingPreview = false, previewError = e.localizedMessage ?: "Preview fail hua.") }
+            }
+        }
+    }
+
+    fun generateFreshAiHacks() {
+        viewModelScope.launch {
+            val s = settingsRepo.getSettingsOnce()
+            if (!s.hasApiKey) {
+                showMessage("API key add karo naye AI hacks ke liye.")
+                return@launch
+            }
+            updateModuleState(AiModule.HACKS.key) { it.copy(isLoading = true, progressText = "Naye hacks bana raha hoon…", error = null) }
+            val sys = AiPrompts.baseSystemInstruction(s)
+            val prompt = AiPrompts.modulePrompt(AiModule.HACKS)
+            when (val res = gemini.generateStructuredAnalysis(s, AiModule.HACKS.key, sys, prompt)) {
+                is GeminiResult.Success -> {
+                    runCatching {
+                        val arr = JSONObject(res.data).optJSONArray("hacks") ?: JSONArray()
+                        for (i in 0 until arr.length()) {
+                            val item = arr.optJSONObject(i) ?: continue
+                            dao.insertCustomHack(
+                                CustomHackEntity(
+                                    id = "ai_${System.currentTimeMillis()}_$i",
+                                    category = item.optString("category", "Grooming"),
+                                    title = item.optString("title", "Quick Hack"),
+                                    oneLiner = item.optString("one_liner"),
+                                    whyItWorks = item.optString("why_it_works"),
+                                    apply30s = item.optString("apply_30s"),
+                                )
+                            )
+                        }
+                    }
+                    updateModuleState(AiModule.HACKS.key) { it.copy(isLoading = false, progressText = "") }
+                    showMessage("Naye AI hacks add ho gaye!")
+                }
+                is GeminiResult.Error -> {
+                    updateModuleState(AiModule.HACKS.key) { it.copy(isLoading = false, error = res.message, errorType = res.errorType) }
+                }
+            }
+        }
+    }
+
+    fun generateDailyTasksWithAi() {
+        viewModelScope.launch {
+            val s = settingsRepo.getSettingsOnce()
+            if (!s.hasApiKey) {
+                dao.insertTasks(SeedContent.generateDefaultTasks(s.selectedGoals, todayKey))
+                showMessage("Default tasks refresh ho gaye. AI personalized tasks ke liye key add karo.")
+                return@launch
+            }
+            updateModuleState(AiModule.TASKS.key) { it.copy(isLoading = true, progressText = "Aaj ke tasks customize ho rahe hain…", error = null) }
+            val sys = AiPrompts.baseSystemInstruction(s)
+            val prompt = AiPrompts.modulePrompt(AiModule.TASKS, "Goals: ${s.selectedGoals.joinToString(", ")}, FaceShape: ${s.faceShape}, Tier: ${s.baselineTier}")
+            when (val res = gemini.generateStructuredAnalysis(s, AiModule.TASKS.key, sys, prompt)) {
+                is GeminiResult.Success -> {
+                    val inserted = runCatching {
+                        val arr = JSONObject(res.data).optJSONArray("tasks") ?: JSONArray()
+                        val list = mutableListOf<DailyTaskEntity>()
+                        for (i in 0 until arr.length()) {
+                            val t = arr.optJSONObject(i) ?: continue
+                            list.add(
+                                DailyTaskEntity(
+                                    title = t.optString("title"),
+                                    detail = t.optString("detail"),
+                                    category = t.optString("category", "grooming"),
+                                    xpReward = t.optInt("xp", 20),
+                                    durationSec = t.optInt("duration_sec", 120),
+                                    dateKey = todayKey,
+                                )
+                            )
+                        }
+                        if (list.isNotEmpty()) dao.insertTasks(list)
+                        list.size
+                    }.getOrDefault(0)
+                    updateModuleState(AiModule.TASKS.key) { it.copy(isLoading = false, progressText = "") }
+                    showMessage(if (inserted > 0) "$inserted AI tasks aaj ke plan me add!" else "Tasks ready.")
+                }
+                is GeminiResult.Error -> {
+                    updateModuleState(AiModule.TASKS.key) { it.copy(isLoading = false, error = res.message, errorType = res.errorType) }
+                }
+            }
+        }
+    }
+
+    // Ask AI Sheet
+    fun openAskAi(module: AiModule, contextJson: String = "", photoPath: String? = null, quickQuestion: String = "") {
+        _askAiState.value = AskAiSheetState(
+            isOpen = true,
+            module = module,
+            attachedContextJson = contextJson,
+            attachedPhotoPath = photoPath,
+            quickQuestion = quickQuestion,
+        )
+    }
+
+    fun closeAskAi() {
+        _askAiState.value = _askAiState.value.copy(isOpen = false, error = null)
+    }
+
+    fun sendAskAiMessage(text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        val state = _askAiState.value
+        viewModelScope.launch {
+            _askAiState.value = state.copy(isSending = true, error = null)
+            dao.insertChatMessage(ChatMessageEntity(moduleKey = state.module.key, role = "user", text = clean))
+            val s = settingsRepo.getSettingsOnce()
+            val history = dao.getChatForModuleOnce(state.module.key).dropLast(1).map { it.role to it.text }
+            val photoB64 = state.attachedPhotoPath?.takeIf { File(it).exists() }?.let {
+                runCatching { photoVault.fileToCompressedBase64(it, 768, 70) }.getOrNull()
+            }
+            val ctx = state.attachedContextJson.ifBlank {
+                dao.getAnalysis(state.module.key)?.jsonResult ?: "User goals: ${s.selectedGoals.joinToString(", ")}, FaceShape: ${s.faceShape}, Tier: ${s.baselineTier}"
+            }
+            val sys = AiPrompts.askAiSystemInstruction(state.module, s)
+            when (val res = gemini.sendMultiTurnChat(s, state.module.key, sys, ctx, history, clean, photoB64)) {
+                is GeminiResult.Success -> {
+                    dao.insertChatMessage(ChatMessageEntity(moduleKey = state.module.key, role = "model", text = res.data))
+                    _askAiState.value = _askAiState.value.copy(isSending = false, error = null)
+                }
+                is GeminiResult.Error -> {
+                    _askAiState.value = _askAiState.value.copy(isSending = false, error = res.message)
+                }
+            }
+        }
+    }
+
+    fun clearModuleChat(moduleKey: String) {
+        viewModelScope.launch { dao.clearChatForModule(moduleKey) }
+    }
+
+    fun addReplyToDailyTasks(moduleTitle: String, replyText: String) {
+        viewModelScope.launch {
+            val shortTitle = replyText.lineSequence().firstOrNull { it.isNotBlank() }?.take(48) ?: "$moduleTitle Action"
+            dao.insertTask(
+                DailyTaskEntity(
+                    title = shortTitle,
+                    detail = replyText.take(220),
+                    category = moduleTitle.lowercase().take(12),
+                    xpReward = 20,
+                    durationSec = 180,
+                    dateKey = todayKey,
+                )
+            )
+            settingsRepo.addXp(5)
+            showMessage("Daily tasks me add ho gaya! +5 XP")
+        }
+    }
+
+    // Task controls
+    fun toggleTask(task: DailyTaskEntity) {
+        viewModelScope.launch {
+            val newState = !task.isCompleted
+            dao.setTaskCompleted(task.id, newState)
+            if (newState) {
+                settingsRepo.addXp(task.xpReward)
+                settingsRepo.markTaskCompletedToday(todayKey)
+            } else {
+                settingsRepo.addXp(-task.xpReward)
+            }
+        }
+    }
+
+    fun useStreakFreeze() {
+        viewModelScope.launch {
+            settingsRepo.useStreakFreeze()
+            showMessage("Streak freeze activate hua — aaj miss hone pe bhi streak safe!")
+        }
+    }
+
+    fun deleteTask(id: Long) {
+        viewModelScope.launch { dao.deleteTaskById(id) }
+    }
+
+    // Bookmarks
+    fun toggleBookmark(hack: HackItem) {
+        viewModelScope.launch {
+            if (bookmarks.value.contains(hack.id)) {
+                dao.deleteBookmark(hack.id)
+            } else {
+                dao.insertBookmark(
+                    HackBookmarkEntity(
+                        hackId = hack.id,
+                        title = hack.title,
+                        category = hack.category,
+                        oneLiner = hack.oneLiner,
+                        whyItWorks = hack.whyItWorks,
+                        apply30s = hack.apply30s,
+                    )
+                )
+                showMessage("Hack bookmarked!")
+            }
+        }
+    }
+
+    // Workout progressive overload logger
+    fun logWorkoutSet(exerciseName: String, weightKg: Float, reps: Int) {
+        viewModelScope.launch {
+            val prevMax = dao.getMaxWeightForExercise(exerciseName) ?: 0f
+            val isPr = weightKg > prevMax && weightKg > 0f
+            dao.insertWorkoutLog(WorkoutLogEntity(exerciseName = exerciseName, weightKg = weightKg, reps = reps, isPr = isPr))
+            settingsRepo.addXp(if (isPr) 35 else 15)
+            showMessage(if (isPr) "NEW PR! $exerciseName · ${weightKg}kg × $reps (+35 XP)" else "Set logged (+15 XP)")
+        }
+    }
+
+    fun logWeight(weightKg: Float) {
+        viewModelScope.launch {
+            val s = settingsRepo.getSettingsOnce()
+            settingsRepo.updateProfile(s.userName, s.userAge, s.userGender, weightKg)
+            dao.insertMetric(MetricLogEntity(metricType = "weight", value = weightKg, dateLabel = todayDisplay()))
+            showMessage("Weight logged: ${weightKg}kg")
+        }
+    }
+
+    // Photo Vault management
+    fun togglePhotoHidden(photo: PhotoEntry) {
+        viewModelScope.launch { dao.setPhotoHidden(photo.id, !photo.isHidden) }
+    }
+
+    fun deletePhoto(photo: PhotoEntry) {
+        viewModelScope.launch {
+            photoVault.deleteFile(photo.filePath)
+            dao.deletePhoto(photo)
+            refreshStorageBytes()
+            showMessage("Photo delete ho gayi.")
+        }
+    }
+
+    fun compressAllOldPhotos() {
+        viewModelScope.launch {
+            val (count, saved) = photoVault.recompressExistingPhotos()
+            refreshStorageBytes()
+            val kb = saved / 1024
+            showMessage(if (count > 0) "$count photos compress hui · ${kb}KB save!" else "Sab photos already compact hain.")
+        }
+    }
+
+    fun sharePhoto(photo: PhotoEntry) {
+        runCatching {
+            val file = File(photo.filePath)
+            if (!file.exists()) return
+            val uri = FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", file)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/jpeg"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            app.startActivity(Intent.createChooser(intent, "Photo export karo").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
+    // Settings actions
+    fun saveApiKey(key: String) {
+        viewModelScope.launch {
+            settingsRepo.setApiKey(key)
+            _connectionState.value = ConnectionTestState.Idle
+            showMessage("API key local device pe save ho gayi.")
+        }
+    }
+
+    fun clearApiKey() {
+        viewModelScope.launch {
+            settingsRepo.clearApiKey()
+            _connectionState.value = ConnectionTestState.Idle
+            showMessage("API key clear ho gayi.")
+        }
+    }
+
+    fun testApiConnection(keyOverride: String? = null) {
+        viewModelScope.launch {
+            val s = settingsRepo.getSettingsOnce()
+            val key = (keyOverride ?: s.apiKey).trim()
+            val model = s.activeGlobalModel
+            _connectionState.value = ConnectionTestState.Testing
+            when (val res = gemini.testConnection(key, model)) {
+                is GeminiResult.Success -> {
+                    _connectionState.value = ConnectionTestState.Connected(res.modelUsed)
+                }
+                is GeminiResult.Error -> {
+                    _connectionState.value = ConnectionTestState.Failed(res.message)
+                }
+            }
+        }
+    }
+
+    fun setGlobalModel(modelId: String) {
+        viewModelScope.launch { settingsRepo.setSelectedModel(modelId) }
+    }
+
+    fun setCustomModel(enabled: Boolean, modelId: String) {
+        viewModelScope.launch { settingsRepo.setCustomModel(enabled, modelId) }
+    }
+
+    fun setModuleModelOverride(moduleKey: String, modelId: String?) {
+        viewModelScope.launch {
+            settingsRepo.setModuleModelOverride(moduleKey, modelId)
+            showMessage(if (modelId.isNullOrBlank()) "Global default model set." else "$moduleKey → $modelId")
+        }
+    }
+
+    fun setAdvancedParams(temp: Float, maxTokens: Int, jsonMode: Boolean) {
+        viewModelScope.launch { settingsRepo.setAdvancedParams(temp, maxTokens, jsonMode) }
+    }
+
+    fun setAccent(id: String) {
+        viewModelScope.launch { settingsRepo.setAccent(id) }
+    }
+
+    fun setBrandName(name: String) {
+        viewModelScope.launch { settingsRepo.setBrandName(name) }
+    }
+
+    fun setNotificationsEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setNotificationsEnabled(enabled) }
+    }
+
+    fun setWeightUnit(unit: String) {
+        viewModelScope.launch { settingsRepo.setWeightUnit(unit) }
+    }
+
+    fun updateProfile(name: String, age: Int, gender: String, weightKg: Float) {
+        viewModelScope.launch {
+            settingsRepo.updateProfile(name, age, gender, weightKg)
+            showMessage("Profile updated!")
+        }
+    }
+
+    fun saveOnboardingStep1And2(name: String, age: Int, gender: String, goals: Set<String>) {
+        viewModelScope.launch {
+            val s = settingsRepo.getSettingsOnce()
+            settingsRepo.updateProfile(name, age, gender, s.userWeightKg)
+            settingsRepo.updateGoals(goals)
+        }
+    }
+
+    fun finishOnboarding(tier: String, score: Int, summaryJson: String) {
+        viewModelScope.launch {
+            settingsRepo.completeOnboarding(summaryJson, tier, score)
+            val s = settingsRepo.getSettingsOnce()
+            dao.clearTasks()
+            dao.insertTasks(SeedContent.generateDefaultTasks(s.selectedGoals, todayKey))
+        }
+    }
+
+    fun exportAllDataJson() {
+        viewModelScope.launch {
+            runCatching {
+                val s = settingsRepo.getSettingsOnce()
+                val root = JSONObject().apply {
+                    put("app", s.brandName)
+                    put("exportedAt", System.currentTimeMillis())
+                    put("profile", JSONObject().apply {
+                        put("name", s.userName)
+                        put("age", s.userAge)
+                        put("gender", s.userGender)
+                        put("weightKg", s.userWeightKg)
+                        put("goals", JSONArray(s.selectedGoals.toList()))
+                        put("xp", s.xp)
+                        put("streakDays", s.streakDays)
+                        put("tier", s.baselineTier)
+                        put("score", s.baselineScore)
+                    })
+                    put("analyses", JSONArray().apply {
+                        dao.getAllAnalysesOnce().forEach {
+                            put(JSONObject().apply {
+                                put("module", it.moduleKey)
+                                put("model", it.modelUsed)
+                                put("score", it.primaryScore)
+                                put("json", it.jsonResult)
+                            })
+                        }
+                    })
+                    put("tasks", JSONArray().apply {
+                        dao.getAllTasksOnce().forEach {
+                            put(JSONObject().apply {
+                                put("title", it.title)
+                                put("category", it.category)
+                                put("done", it.isCompleted)
+                                put("date", it.dateKey)
+                            })
+                        }
+                    })
+                    put("metrics", JSONArray().apply {
+                        dao.getAllMetricsOnce().forEach {
+                            put(JSONObject().apply {
+                                put("type", it.metricType)
+                                put("value", it.value)
+                                put("date", it.dateLabel)
+                            })
+                        }
+                    })
+                }
+                val file = File(app.cacheDir, "aura_prime_export.json")
+                file.writeText(root.toString(2))
+                val uri = FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", file)
+                val share = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/json"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                app.startActivity(Intent.createChooser(share, "Export AURA PRIME JSON").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.onFailure { showMessage("Export error: ${it.localizedMessage}") }
+        }
+    }
+
+    fun resetEntireApp() {
+        viewModelScope.launch {
+            photoVault.clearAllVaultFiles()
+            dao.clearPhotos()
+            dao.clearAnalyses()
+            dao.clearTasks()
+            dao.clearChats()
+            dao.clearMetrics()
+            dao.clearWorkouts()
+            dao.clearBookmarks()
+            dao.clearCustomHacks()
+            settingsRepo.resetAll()
+            refreshStorageBytes()
+            _connectionState.value = ConnectionTestState.Idle
+            showMessage("App reset ho gaya.")
+        }
+    }
+
+    private fun extractScore(module: AiModule, json: JSONObject?): Int? {
+        if (json == null) return null
+        return when (module) {
+            AiModule.DEBLOAT -> json.optInt("puffiness_score", -1).takeIf { it >= 0 }
+            AiModule.SKIN -> json.optInt("glow_score", -1).takeIf { it >= 0 }
+            AiModule.TIER -> json.optInt("overall_score", -1).takeIf { it >= 0 }
+            else -> json.optInt("score", -1).takeIf { it >= 0 }
+        }
+    }
+}

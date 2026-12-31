@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">AURA PRIME</string>
+    <string name="app_tagline">Your face. Decoded. Upgraded.</string>
+    <string name="tab_home">Home</string>
+    <string name="tab_face">Face</string>
+    <string name="tab_groom">Groom</string>
+    <string name="tab_body">Body</string>
+    <string name="tab_progress">Progress</string>
+    <string name="cd_settings">Settings</string>
+    <string name="cd_back">Back</string>
+    <string name="cd_app_logo">AURA PRIME logo</string>
+    <string name="cd_ask_ai">Ask AI</string>
+    <string name="cd_hero_banner">Aura Prime hero contour banner</string>
+    <string name="cd_hair_reference">Hairstyle reference photo</string>
+    <string name="api_key_missing_banner">API key add karo — AI scans aur Ask AI unlock karne ke liye Settings kholo.</string>
+    <string name="offline_banner">Offline mode — cached last result dikha raha hai.</string>
+    <string name="error_model_not_found">Ye model available nahi, dusra try karo.</string>
+</resources>

@@ -1,0 +1,238 @@
+package com.example.data.model
+
+enum class AppBrand(val displayName: String, val tagline: String) {
+    AURA_PRIME("AURA PRIME", "Your face. Decoded. Upgraded."),
+    APEX("APEX", "Sharp frame. Zero fluff."),
+    ASCEND("ASCEND", "Daily upgrades. Real results."),
+    CHISEL("CHISEL", "Angles. Symmetry. Discipline."),
+    AURUM("AURUM", "Crafted presence. Unlocked.");
+
+    companion object {
+        fun fromName(name: String): AppBrand = entries.firstOrNull { it.displayName == name } ?: AURA_PRIME
+    }
+}
+
+enum class GeminiModelOption(
+    val modelId: String,
+    val label: String,
+    val note: String,
+) {
+    FLASH_25("gemini-2.5-flash", "Gemini 2.5 Flash", "Default · Fast vision & Hinglish JSON"),
+    PRO_25("gemini-2.5-pro", "Gemini 2.5 Pro", "Deep analysis · Best detail, thoda slow"),
+    FLASH_LITE_25("gemini-2.5-flash-lite", "Gemini 2.5 Flash-Lite", "Ultra fast · Lowest quota cost"),
+    FLASH_20("gemini-2.0-flash", "Gemini 2.0 Flash", "Stable · Classic vision speed");
+
+    companion object {
+        fun findById(id: String): GeminiModelOption? = entries.firstOrNull { it.modelId == id }
+    }
+}
+
+enum class AiModule(
+    val key: String,
+    val title: String,
+    val suggestions: List<String>,
+) {
+    DEBLOAT(
+        "debloat", "Debloat Scanner",
+        listOf("Subah bloated face 10 min me kaise down karun?", "Dahi/milk skip karna zaroori hai?", "Electrolyte ghar pe kaise banaun?")
+    ),
+    SKIN(
+        "skin", "Skin Analyzer",
+        listOf("Ye remedy mere skin pe suit karega?", "Aur sasta option do under ₹250", "Ye step skip kar sakta hoon?")
+    ),
+    LIPS(
+        "lips", "Lips",
+        listOf("Chukandar stain kitni der tikega?", "Lips dark hone ka main reason?", "Budget balm batao under ₹150")
+    ),
+    EYES(
+        "eyes", "Eyes",
+        listOf("Dark circles genetic hain ya sleep se?", "Tea bag green use karun ya black?", "Hooded eyes kaise sharp dikhaun?")
+    ),
+    BROWS(
+        "brows", "Eyebrows",
+        listOf("Castor oil kitne din lagau?", "Mera arch height sahi hai?", "Over-pluck fix kaise karun?")
+    ),
+    TIER(
+        "tier", "Tier Rating",
+        listOf("Main is tier pe kyu hoon?", "Sabse pehle kaunsa weakest link fix karun?", "90 din me realistically kitna jump?")
+    ),
+    GYM(
+        "gym", "Gym & Fitness",
+        listOf("Equipment nahi hai, home variant do", "Shoulder pain hai, alternative exercise?", "₹100/din me protein kaise poora karun?")
+    ),
+    HARDMAXX(
+        "hardmaxx", "Hardmaxxing Lab",
+        listOf("Ghar pe kaunsa safe tool use karun?", "Zyada dard ho raha hai, kya karun?", "Mewing karte waqt saans kaise lun?")
+    ),
+    HACKS(
+        "hacks", "Looksmaxxing Hacks",
+        listOf("Ye mere face shape pe kaam karega?", "Iske aur quick versions do", "Date se 5 min pehle kya karun?")
+    ),
+    TEETH(
+        "teeth", "Teeth Whitening",
+        listOf("Sensitivity hai, enamel safe hai kya?", "Chai ki stain kaise hataun?", "Budget whitening paste konsa loon?")
+    ),
+    HAIRSTYLE(
+        "hairstyle", "Hairstyle Engine",
+        listOf("Barber ko exact kya bolu Hinglish me?", "Mera forehead bada hai, kya best rahega?", "Aur easy 2-min style do")
+    ),
+    BEARD(
+        "beard", "Haircut + Beard",
+        listOf("Beard patchy hai, rakhu ya clean shave?", "Neckline exact kahan cut karun?", "Stubble kitne mm rakhu?")
+    ),
+    FASHION(
+        "fashion", "Fashionmaxxing",
+        listOf("₹1500 budget me kya kharidu?", "Ye colour mere undertone pe chalega?", "College outfit combo bana do")
+    ),
+    AUDIT(
+        "audit", "Look Audit",
+        listOf("Sabse pehle kaunsa killer fix karun?", "Ye fix 1 hafte me possible hai?", "Mere glasses frame change karun?")
+    ),
+    INSTANT(
+        "instant", "Instant Fixes",
+        listOf("Mere paas ice nahi hai, alternative?", "Photo khinchne se 60s pehle kya karun?", "College jaane se pehle fast reset?")
+    ),
+    TRACKER(
+        "tracker", "Brow & Beard Shape",
+        listOf("Trimmer kaunsa mm guard use karun?", "Eyebrow tail kitna lamba rakhna hai?", "Ghar pe blade se line kaise seedhi karun?")
+    ),
+    TASKS(
+        "tasks", "Daily Tasks",
+        listOf("Ye task skip kar sakta hoon?", "Iska easy 2-min version do", "Aaj mood nahi hai, minimum essentials batao")
+    ),
+}
+
+enum class MainTab(val route: String, val label: String) {
+    HOME("home", "Home"),
+    FACE("face", "Face"),
+    GROOM("groom", "Groom"),
+    BODY("body", "Body"),
+    PROGRESS("progress", "Progress"),
+}
+
+enum class FaceSubTab(val label: String) {
+    DEBLOAT("Debloat"),
+    SKIN("Skin"),
+    FEATURES("Lips/Eyes/Brows"),
+    TIER("Tier"),
+    TEETH("Teeth"),
+}
+
+enum class GroomSubTab(val label: String) {
+    HAIRSTYLE("Hairstyle"),
+    BEARD("Cut + Beard"),
+    TRACKER("Shape Map"),
+    FASHION("Fashion"),
+    AUDIT("Look Audit"),
+}
+
+enum class BodySubTab(val label: String) {
+    GYM("Gym"),
+    HARDMAXX("Hardmaxx"),
+    INSTANT("Instant 2m"),
+    HACKS("Hacks"),
+}
+
+data class UserSettings(
+    val apiKey: String = "",
+    val selectedModel: String = GeminiModelOption.FLASH_25.modelId,
+    val useCustomModel: Boolean = false,
+    val customModelId: String = "",
+    val moduleModelOverrides: Map<String, String> = emptyMap(),
+    val temperature: Float = 0.7f,
+    val maxOutputTokens: Int = 2048,
+    val structuredJsonMode: Boolean = true,
+    val accentId: String = "gold",
+    val brandName: String = AppBrand.AURA_PRIME.displayName,
+    val notificationsEnabled: Boolean = false,
+    val weightUnit: String = "kg",
+    val userName: String = "",
+    val userAge: Int = 22,
+    val userGender: String = "Male",
+    val userWeightKg: Float = 70f,
+    val selectedGoals: Set<String> = emptySet(),
+    val onboardingCompleted: Boolean = false,
+    val xp: Int = 120,
+    val streakDays: Int = 1,
+    val streakFreezesLeft: Int = 2,
+    val lastTaskCompletedDate: String = "",
+    val lastBloatScanMs: Long = 0L,
+    val lastSkinScanMs: Long = 0L,
+    val lastTierScanMs: Long = 0L,
+    val baselineSummaryJson: String = "",
+    val baselineTier: String = "MTN",
+    val baselineScore: Int = 58,
+    val lastBloatScore: Int = 48,
+    val lastSkinScore: Int = 62,
+    val faceShape: String = "Oval",
+) {
+    val activeGlobalModel: String
+        get() = if (useCustomModel && customModelId.isNotBlank()) customModelId.trim() else selectedModel
+
+    fun effectiveModelFor(moduleKey: String): String {
+        val override = moduleModelOverrides[moduleKey]
+        return if (!override.isNullOrBlank()) override else activeGlobalModel
+    }
+
+    val hasApiKey: Boolean get() = apiKey.isNotBlank()
+}
+
+data class HackItem(
+    val id: String,
+    val category: String,
+    val title: String,
+    val oneLiner: String,
+    val whyItWorks: String,
+    val apply30s: String,
+    val isAiGenerated: Boolean = false,
+)
+
+data class HardmaxxTech(
+    val id: String,
+    val title: String,
+    val area: String,
+    val duration: String,
+    val frequency: String,
+    val timeline: String,
+    val risk: String,
+    val riskLevel: String,
+    val rampWarning: String?,
+    val steps: List<String>,
+    val realisticTable: List<Pair<String, String>>,
+    val fallback: String,
+    val hasDiagram: Boolean = false,
+)
+
+data class InstantFix(
+    val id: String,
+    val title: String,
+    val seconds: Int,
+    val instruction: String,
+    val effect: String,
+    val iconName: String,
+)
+
+data class ExerciseItem(
+    val name: String,
+    val sets: String,
+    val reps: String,
+    val rest: String,
+    val formCue: String,
+    val homeVariant: String,
+    val videoQuery: String,
+)
+
+data class WorkoutDay(
+    val dayTitle: String,
+    val focus: String,
+    val exercises: List<ExerciseItem>,
+)
+
+data class OutfitFormula(
+    val occasion: String,
+    val title: String,
+    val top: String,
+    val bottom: String,
+    val shoes: String,
+    val layer: String,
+)

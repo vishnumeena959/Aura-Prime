@@ -1,0 +1,6 @@
+{
+  "name": "AURA PRIME",
+  "description": "Your face. Decoded. Upgraded. Hinglish AI looksmaxxing coach with Gemini Vision.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
