@@ -1,19 +1,57 @@
+# Gradle & Kotlin
 *.iml
-.gradle
-.kotlin
-/local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
-.DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
-local.properties
-.env
-debug.keystore
+.gradle/
+.kotlin/
+/build/
+app/build/
+.build-outputs/
 .android-preview/
+/captures/
+.externalNativeBuild/
+.cxx/
+
+# Android Studio / IDE
+/.idea/
+*.ipr
+*.iws
+.DS_Store
+Thumbs.db
+
+# Local machine config & environment secrets
+local.properties
+/local.properties
+.env
+.env.*
+!.env.example
+
+# Keystores, signing credentials & certificates (NEVER commit!)
+*.jks
+*.keystore
+*.keystore.base64
+*.b64
+*.p12
+*.pfx
+*.pem
+*.key
+debug.keystore
+debug.keystore.base64
+my-upload-key.jks
+keystore.properties
+signing.properties
+
+# Build outputs
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Firebase / Cloud service credentials
+google-services.json
+firebase-applet-config.json
+firebase_applet_config.xml
+service-account*.json
+
+# Personal / exported app data
+*export*.json
+*.hprof
+*.log
