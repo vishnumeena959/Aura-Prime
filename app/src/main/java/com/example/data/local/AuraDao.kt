@@ -105,6 +105,22 @@ interface AuraDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertWorkoutLog(log: WorkoutLogEntity)
 
+    @Query("SELECT * FROM workout_logs ORDER BY timestampMs DESC")
+    suspend fun getAllWorkoutsOnce(): List<WorkoutLogEntity>
+
+    // Plan Exercises (from S/A/B/C/F tier list)
+    @Query("SELECT * FROM plan_exercises ORDER BY addedAtMs DESC")
+    fun observePlanExercises(): Flow<List<PlanExerciseEntity>>
+
+    @Query("SELECT * FROM plan_exercises ORDER BY addedAtMs DESC")
+    suspend fun getAllPlanExercisesOnce(): List<PlanExerciseEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPlanExercise(exercise: PlanExerciseEntity)
+
+    @Query("DELETE FROM plan_exercises WHERE id = :id")
+    suspend fun deletePlanExerciseById(id: Long)
+
     // Bookmarks & Custom Hacks
     @Query("SELECT * FROM bookmarked_hacks ORDER BY savedAtMs DESC")
     fun observeBookmarks(): Flow<List<HackBookmarkEntity>>
@@ -128,6 +144,7 @@ interface AuraDao {
     @Query("DELETE FROM chat_messages") suspend fun clearChats()
     @Query("DELETE FROM metric_logs") suspend fun clearMetrics()
     @Query("DELETE FROM workout_logs") suspend fun clearWorkouts()
+    @Query("DELETE FROM plan_exercises") suspend fun clearPlanExercises()
     @Query("DELETE FROM bookmarked_hacks") suspend fun clearBookmarks()
     @Query("DELETE FROM custom_hacks") suspend fun clearCustomHacks()
 }

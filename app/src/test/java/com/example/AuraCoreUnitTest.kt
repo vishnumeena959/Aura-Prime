@@ -53,13 +53,45 @@ class AuraCoreUnitTest {
     @Test
     fun aiPrompts_coverEveryModuleWithNonEmptyInstructions() {
         val settings = UserSettings(userName = "Test", userAge = 23, userGender = "Male", userWeightKg = 72f)
-        assertTrue(AiPrompts.baseSystemInstruction(settings).contains("HINGLISH"))
+        assertTrue(AiPrompts.baseSystemInstruction(settings).contains("Hinglish", ignoreCase = true))
+
+        val enSettings = settings.copy(appLanguage = com.example.data.model.AppLanguage.ENGLISH.code)
+        assertTrue(AiPrompts.baseSystemInstruction(enSettings).contains("English", ignoreCase = true))
+
+        val hiSettings = settings.copy(appLanguage = com.example.data.model.AppLanguage.HINDI.code)
+        assertTrue(AiPrompts.baseSystemInstruction(hiSettings).contains("Hindi", ignoreCase = true))
+
+        val gymPrompt = AiPrompts.modulePrompt(AiModule.GYM)
+        assertTrue(gymPrompt.contains("milestone_4w"))
+        assertTrue(gymPrompt.contains("milestone_12w"))
+        assertTrue(gymPrompt.contains("milestone_24w"))
 
         AiModule.entries.forEach { module ->
             assertTrue("Missing suggestions for ${module.key}", module.suggestions.isNotEmpty())
             assertTrue("Empty prompt for ${module.key}", AiPrompts.modulePrompt(module).isNotBlank())
             assertTrue("Empty Ask AI instruction for ${module.key}", AiPrompts.askAiSystemInstruction(module, settings).isNotBlank())
         }
+    }
+
+    @Test
+    fun exerciseTierData_coversAllTiersAndMuscles() {
+        val exercises = com.example.data.ExerciseTierData.allExercises
+        assertTrue("Expected 40+ tiered exercises", exercises.size >= 40)
+        val presentTiers = exercises.map { it.tier }.toSet()
+        assertEquals(com.example.data.model.ExerciseTier.entries.toSet(), presentTiers)
+        val requiredMuscles = com.example.data.ExerciseTierData.muscleGroups.filter { it != "All" }.toSet()
+        assertTrue(requiredMuscles.all { m -> exercises.any { it.muscle == m } })
+        assertTrue(exercises.all { it.name.isNotBlank() && it.formCue.isNotBlank() && it.safetyNote.isNotBlank() && it.overloadTip.isNotBlank() })
+    }
+
+    @Test
+    fun appStrings_resolvesAllSupportedLanguages() {
+        com.example.data.model.AppLanguage.entries.forEach { lang ->
+            val s = com.example.ui.i18n.AppStrings.forLanguage(lang)
+            assertEquals(lang, s.language)
+            assertTrue(s.tabHome.isNotBlank() && s.gymTitle.isNotBlank() && s.settingsUpdatesTitle.isNotBlank())
+        }
+        assertEquals("होम", com.example.ui.i18n.AppStrings.forLanguage(com.example.data.model.AppLanguage.HINDI).tabHome)
     }
 
     @Test

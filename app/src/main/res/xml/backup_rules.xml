@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <exclude domain="database" path="." />
-    <exclude domain="file" path="vault/" />
+    <include domain="database" path="." />
+    <include domain="file" path="vault/" />
+    <!-- Exclude DataStore so the user's Gemini API key is never sent to cloud backup -->
     <exclude domain="file" path="datastore/" />
     <exclude domain="sharedpref" path="." />
 </full-backup-content>

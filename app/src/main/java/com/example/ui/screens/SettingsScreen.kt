@@ -1,11 +1,16 @@
 package com.example.ui.screens
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,10 +35,14 @@ import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -53,6 +62,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -62,11 +72,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
+import com.example.data.UpdateCheckState
 import com.example.data.model.AppBrand
+import com.example.data.model.AppLanguage
 import com.example.data.model.GeminiModelOption
 import com.example.data.model.UserSettings
 import com.example.ui.AuraViewModel
@@ -75,28 +89,35 @@ import com.example.ui.components.AuraCard
 import com.example.ui.components.AuraPill
 import com.example.ui.components.AuraPrimaryButton
 import com.example.ui.components.AuraSecondaryButton
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.AccentOption
 import com.example.ui.theme.LocalAuraAccent
 import com.example.ui.theme.ObsidianBase
 import com.example.ui.theme.ObsidianBorder
 import com.example.ui.theme.ObsidianElevated
+import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusMint
 import com.example.ui.theme.StatusRose
 import com.example.ui.theme.TextMuted
+import com.example.ui.theme.TextOnAccent
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import androidx.compose.material3.minimumInteractiveComponentSize
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     settings: UserSettings,
     connectionState: ConnectionTestState,
+    updateState: UpdateCheckState,
     vm: AuraViewModel,
     onBack: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
     val accent = LocalAuraAccent.current
+    val strings = LocalAppStrings.current
 
     var apiKeyDraft by remember(settings.apiKey) { mutableStateOf(settings.apiKey) }
     var showApiKey by remember { mutableStateOf(false) }
@@ -110,7 +131,20 @@ fun SettingsScreen(
     var nameDraft by remember(settings.userName) { mutableStateOf(settings.userName) }
     var ageDraft by remember(settings.userAge) { mutableStateOf(settings.userAge.toString()) }
     var weightDraft by remember(settings.userWeightKg) { mutableStateOf(settings.userWeightKg.toInt().toString()) }
+    var repoDraft by remember(settings.githubRepo) { mutableStateOf(settings.githubRepo) }
+    var hourDraft by remember(settings.reminderHour) { mutableIntStateOf(settings.reminderHour) }
+    var minuteDraft by remember(settings.reminderMinute) { mutableIntStateOf(settings.reminderMinute) }
     var showResetDialog by remember { mutableStateOf(false) }
+
+    val notifPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            vm.setReminderEnabledAndTime(true, hourDraft, minuteDraft)
+        } else {
+            vm.showMessage("Notification permission denied — reminders remain off.")
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -127,7 +161,7 @@ fun SettingsScreen(
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TextPrimary)
             }
-            Text("Settings & AI Engine", style = MaterialTheme.typography.headlineMedium, color = TextPrimary)
+            Text(strings.settingsTitle, style = MaterialTheme.typography.headlineMedium, color = TextPrimary)
         }
 
         LazyColumn(
@@ -135,6 +169,45 @@ fun SettingsScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            // LANGUAGE SWITCHER (Whole App + AI Replies)
+            item {
+                AuraCard(highlighted = true) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Language, contentDescription = null, tint = accent.accent, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(strings.settingsLanguageTitle, style = MaterialTheme.typography.titleMedium, color = accent.accent)
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text("Controls app labels and Gemini AI response language.", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                    Spacer(Modifier.height(8.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AppLanguage.entries.forEach { lang ->
+                            val active = settings.language == lang
+                            Surface(
+                                onClick = { vm.setAppLanguage(lang) },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (active) accent.accent else ObsidianElevated,
+                                border = BorderStroke(1.dp, if (active) accent.accent else ObsidianBorder),
+                                modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("lang_${lang.code}"),
+                            ) {
+                                Box(modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp), contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = when (lang) {
+                                            AppLanguage.ENGLISH -> "English"
+                                            AppLanguage.HINDI -> "हिंदी"
+                                            AppLanguage.HINGLISH -> "Hinglish"
+                                        },
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (active) FontWeight.Bold else FontWeight.Medium),
+                                        color = if (active) TextOnAccent else TextSecondary,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // SECTION 3: AI ENGINE (API Key + Model Selector + Advanced)
             item {
                 AuraCard(highlighted = true) {
@@ -417,8 +490,164 @@ fun SettingsScreen(
                     }
                     Spacer(Modifier.height(10.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Daily Task Reminders", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
-                        Switch(checked = settings.notificationsEnabled, onCheckedChange = { vm.setNotificationsEnabled(it) })
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = accent.accent, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(strings.settingsRemindersTitle, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                        }
+                        Switch(
+                            checked = settings.notificationsEnabled,
+                            onCheckedChange = { enable ->
+                                if (enable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+                                    if (granted) vm.setReminderEnabledAndTime(true, hourDraft, minuteDraft)
+                                    else notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    vm.setReminderEnabledAndTime(enable, hourDraft, minuteDraft)
+                                }
+                            },
+                            colors = SwitchDefaults.colors(checkedTrackColor = accent.accent, checkedThumbColor = TextOnAccent),
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        listOf(7 to 0, 8 to 0, 18 to 0, 20 to 30).forEach { (h, m) ->
+                            val selected = hourDraft == h && minuteDraft == m
+                            Surface(
+                                onClick = {
+                                    hourDraft = h
+                                    minuteDraft = m
+                                    if (settings.notificationsEnabled) {
+                                        vm.setReminderEnabledAndTime(true, h, m)
+                                    } else {
+                                        vm.setReminderEnabledAndTime(false, h, m)
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) accent.accent else ObsidianElevated,
+                                border = BorderStroke(1.dp, if (selected) accent.accent else ObsidianBorder),
+                                modifier = Modifier.weight(1f).minimumInteractiveComponentSize(),
+                            ) {
+                                Box(modifier = Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                                    Text(
+                                        String.format(Locale.US, "%02d:%02d", h, m),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (selected) TextOnAccent else TextSecondary,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // App Updates (GitHub Releases)
+            item {
+                AuraCard {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = accent.accent, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(strings.settingsUpdatesTitle, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                        }
+                        AuraPill("v${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE})", StatusMint)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Reads the latest public GitHub Release, checks versionCode, and downloads aura-prime-<versionCode>.apk for in-place update.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMuted,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = repoDraft,
+                        onValueChange = {
+                            repoDraft = it
+                            vm.setGithubRepo(it)
+                        },
+                        label = { Text("GitHub repo (owner/repo)") },
+                        placeholder = { Text("username/aura-prime") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("settings_github_repo_input"),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = fieldColors(accent.accent),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    AuraPrimaryButton(
+                        text = strings.settingsCheckUpdate,
+                        icon = Icons.Default.SystemUpdate,
+                        onClick = { vm.checkForUpdate(repoDraft) },
+                        enabled = updateState !is UpdateCheckState.Checking && updateState !is UpdateCheckState.Downloading,
+                        modifier = Modifier.fillMaxWidth(),
+                        testTag = "check_update_button",
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    when (updateState) {
+                        UpdateCheckState.Idle -> Unit
+                        UpdateCheckState.Checking -> {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = accent.accent)
+                                Text("Checking latest GitHub Release…", style = MaterialTheme.typography.bodySmall, color = accent.accent)
+                            }
+                        }
+                        is UpdateCheckState.UpToDate -> {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Default.CheckCircle, contentDescription = "Up to date", tint = StatusMint, modifier = Modifier.size(18.dp))
+                                Text("Up to date · v${updateState.currentVersion} (code ${updateState.currentCode})", style = MaterialTheme.typography.bodySmall, color = StatusMint)
+                            }
+                        }
+                        is UpdateCheckState.UpdateAvailable -> {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(ObsidianElevated)
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text("New release: ${updateState.latestVersionName} (code ${updateState.latestVersionCode})", style = MaterialTheme.typography.titleSmall, color = StatusMint)
+                                Text("Asset: ${updateState.assetName}", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                                if (updateState.releaseNotes.isNotBlank()) {
+                                    Text(updateState.releaseNotes, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                }
+                                AuraPrimaryButton(
+                                    text = "Download APK",
+                                    icon = Icons.Default.Download,
+                                    onClick = { vm.downloadUpdate(updateState) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    testTag = "download_update_button",
+                                )
+                            }
+                        }
+                        is UpdateCheckState.Downloading -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("${strings.settingsDownloading} ${updateState.percent}%", style = MaterialTheme.typography.bodySmall, color = accent.accent)
+                                LinearProgressIndicator(
+                                    progress = { updateState.percent / 100f },
+                                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)),
+                                    color = accent.accent,
+                                    trackColor = ObsidianBorder,
+                                )
+                            }
+                        }
+                        is UpdateCheckState.ReadyToInstall -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Ready: ${updateState.assetName}", style = MaterialTheme.typography.bodySmall, color = StatusMint)
+                                AuraPrimaryButton(
+                                    text = strings.settingsInstallUpdate,
+                                    onClick = { vm.installUpdate(updateState.apkFile) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    testTag = "install_update_button",
+                                )
+                                Text("Note: In-place updates require the APK to be signed with the same key as the installed app.", style = MaterialTheme.typography.labelSmall, color = StatusAmber)
+                            }
+                        }
+                        is UpdateCheckState.Error -> {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Default.Error, contentDescription = "Update error", tint = StatusRose, modifier = Modifier.size(18.dp))
+                                Text(updateState.message, style = MaterialTheme.typography.bodySmall, color = StatusRose)
+                            }
+                        }
                     }
                 }
             }
@@ -426,14 +655,14 @@ fun SettingsScreen(
             // Data Export + Reset + About
             item {
                 AuraCard {
-                    Text("Data & Privacy (100% Local)", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                    Text(strings.settingsDataBackupTitle, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        AuraSecondaryButton("Export JSON", icon = Icons.Default.Download, onClick = { vm.exportAllDataJson() }, modifier = Modifier.weight(1f))
-                        AuraSecondaryButton("Reset App", icon = Icons.Default.DeleteForever, onClick = { showResetDialog = true }, modifier = Modifier.weight(1f))
+                        AuraSecondaryButton(strings.settingsExportJson, icon = Icons.Default.Download, onClick = { vm.exportAllDataJson() }, modifier = Modifier.weight(1f))
+                        AuraSecondaryButton(strings.settingsResetApp, icon = Icons.Default.DeleteForever, onClick = { showResetDialog = true }, modifier = Modifier.weight(1f))
                     }
                     Spacer(Modifier.height(10.dp))
-                    Text("${settings.brandName} v1.0 · \"${AppBrand.fromName(settings.brandName).tagline}\"\nNo login, zero cloud lock-in.", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                    Text("${settings.brandName} v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE}) · \"${AppBrand.fromName(settings.brandName).tagline}\"\nNo login, zero cloud lock-in. API key excluded from cloud backup.", style = MaterialTheme.typography.labelSmall, color = TextMuted)
                 }
             }
             item { Spacer(Modifier.height(24.dp)) }

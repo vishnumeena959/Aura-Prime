@@ -133,6 +133,39 @@ enum class BodySubTab(val label: String) {
     HACKS("Hacks"),
 }
 
+enum class AppLanguage(val code: String, val label: String, val aiDirective: String) {
+    ENGLISH("en", "English", "Respond strictly in clear, practical, direct English."),
+    HINDI("hi", "हिंदी (Hindi)", "Respond strictly in natural, direct Hindi written in Devanagari script."),
+    HINGLISH("hinglish", "Hinglish", "Respond strictly in casual, direct Hinglish (Hindi written in Latin script).");
+
+    companion object {
+        fun fromCode(code: String): AppLanguage = entries.firstOrNull { it.code == code } ?: HINGLISH
+    }
+}
+
+enum class ExerciseTier(val label: String, val meaning: String) {
+    S("S", "Best overall stimulus-to-fatigue, joint-friendly & easy to progressively overload."),
+    A("A", "Excellent staple — high ROI with good control and setup flexibility."),
+    B("B", "Solid option — useful for variety, volume, or limited equipment."),
+    C("C", "Situational — fine occasionally, but less efficient or harder to load safely."),
+    F("F", "Skip for most people — poor risk-to-reward, awkward leverage, or better alternatives exist."),
+}
+
+data class TieredExercise(
+    val id: String,
+    val name: String,
+    val muscle: String, // Chest, Back, Shoulders, Arms, Legs, Core, Neck/Traps
+    val tier: ExerciseTier,
+    val equipment: String,
+    val sets: String,
+    val reps: String,
+    val restSec: Int,
+    val whyTier: String,
+    val formCue: String,
+    val safetyNote: String,
+    val overloadTip: String,
+)
+
 data class UserSettings(
     val apiKey: String = "",
     val selectedModel: String = GeminiModelOption.FLASH_25.modelId,
@@ -165,9 +198,20 @@ data class UserSettings(
     val lastBloatScore: Int = 48,
     val lastSkinScore: Int = 62,
     val faceShape: String = "Oval",
+    val appLanguage: String = AppLanguage.HINGLISH.code,
+    val gymGoal: String = "Recomp",
+    val gymDaysPerWeek: Int = 4,
+    val gymEquipment: String = "Full Gym",
+    val gymAdultConfirmed: Boolean = false,
+    val reminderHour: Int = 8,
+    val reminderMinute: Int = 0,
+    val githubRepo: String = "",
 ) {
     val activeGlobalModel: String
         get() = if (useCustomModel && customModelId.isNotBlank()) customModelId.trim() else selectedModel
+
+    val language: AppLanguage
+        get() = AppLanguage.fromCode(appLanguage)
 
     fun effectiveModelFor(moduleKey: String): String {
         val override = moduleModelOverrides[moduleKey]

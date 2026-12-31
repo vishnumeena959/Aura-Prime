@@ -7,7 +7,10 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.AuraPrimeApplication
+import com.example.data.ReminderHelper
 import com.example.data.SeedContent
+import com.example.data.UpdateCheckState
+import com.example.data.UpdateManager
 import com.example.data.local.AnalysisRecord
 import com.example.data.local.ChatMessageEntity
 import com.example.data.local.CustomHackEntity
@@ -15,9 +18,12 @@ import com.example.data.local.DailyTaskEntity
 import com.example.data.local.HackBookmarkEntity
 import com.example.data.local.MetricLogEntity
 import com.example.data.local.PhotoEntry
+import com.example.data.local.PlanExerciseEntity
 import com.example.data.local.WorkoutLogEntity
 import com.example.data.model.AiModule
+import com.example.data.model.AppLanguage
 import com.example.data.model.HackItem
+import com.example.data.model.TieredExercise
 import com.example.data.model.UserSettings
 import com.example.data.network.AiPrompts
 import com.example.data.network.GeminiErrorType
@@ -71,6 +77,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     val settingsRepo = app.settingsRepo
     val photoVault = app.photoVault
     private val gemini = app.geminiClient
+    private val updateManager = UpdateManager(application)
 
     private val dateKeyFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
     private val displayDateFormat = SimpleDateFormat("dd MMM", Locale.US)
@@ -103,6 +110,9 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     val workoutLogs: StateFlow<List<WorkoutLogEntity>> = dao.observeWorkoutLogs()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val planExercises: StateFlow<List<PlanExerciseEntity>> = dao.observePlanExercises()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val bookmarks: StateFlow<Set<String>> = dao.observeBookmarks()
         .map { list -> list.map { it.hackId }.toSet() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
@@ -129,6 +139,9 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
+
+    private val _updateState = MutableStateFlow<UpdateCheckState>(UpdateCheckState.Idle)
+    val updateState: StateFlow<UpdateCheckState> = _updateState.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -282,7 +295,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                 AiModule.HAIRSTYLE -> "Face shape aur hairline map kar raha hoon…"
                 AiModule.BEARD -> "Beard density aur jawline line map ho rahi hai…"
                 AiModule.AUDIT -> "Brutal look-killers rank kar raha hoon…"
-                AiModule.GYM -> "Body fat % aur build estimate kar raha hoon…"
+                AiModule.GYM -> "Building your workout split & realistic milestones…"
                 else -> "${module.title} analyze kar raha hoon…"
             }
             updateModuleState(module.key) {
@@ -363,6 +376,10 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun generateUpgradedPreview(module: AiModule, photoPath: String, prompt: String) {
+        if (module == AiModule.GYM) {
+            showMessage("Realistic milestones only — future body photos are disabled.")
+            return
+        }
         viewModelScope.launch {
             val s = settingsRepo.getSettingsOnce()
             if (!s.hasApiKey) {
@@ -600,6 +617,55 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // Exercise Tier List -> Saved Plan
+    fun addExerciseToPlan(ex: TieredExercise) {
+        viewModelScope.launch {
+            val existing = dao.getAllPlanExercisesOnce().any { it.exerciseName.equals(ex.name, ignoreCase = true) }
+            if (existing) {
+                showMessage("${ex.name} is already in your plan.")
+                return@launch
+            }
+            dao.insertPlanExercise(
+                PlanExerciseEntity(
+                    exerciseName = ex.name,
+                    muscleGroup = ex.muscle,
+                    tier = ex.tier.label,
+                    sets = ex.sets,
+                    reps = ex.reps,
+                    restSec = ex.restSec,
+                    formCue = ex.formCue,
+                    safetyNote = ex.safetyNote,
+                )
+            )
+            settingsRepo.addXp(10)
+            showMessage("Added ${ex.name} (${ex.tier.label}-Tier) to your plan · +10 XP")
+        }
+    }
+
+    fun deletePlanExercise(id: Long) {
+        viewModelScope.launch {
+            dao.deletePlanExerciseById(id)
+            showMessage("Removed from plan.")
+        }
+    }
+
+    fun getProgressiveOverloadTip(exerciseName: String, logs: List<WorkoutLogEntity>): String {
+        val history = logs.filter { it.exerciseName.equals(exerciseName, ignoreCase = true) }
+            .sortedByDescending { it.timestampMs }
+        if (history.isEmpty()) {
+            return "Log your first working set with clean form and 1–2 reps in reserve."
+        }
+        val latest = history.first()
+        val prev = history.getOrNull(1)
+        return when {
+            latest.reps >= 12 -> "Hit ${latest.reps} reps at ${latest.weightKg}kg — try +2–2.5kg next session while keeping clean control."
+            prev != null && latest.weightKg == prev.weightKg && latest.reps <= prev.reps ->
+                "Same load/reps (${latest.weightKg}kg × ${latest.reps}). Add 1 rep next time, sleep 7–8h, or take an extra 30s rest."
+            latest.reps in 8..11 -> "Aim for ${latest.reps + 1} clean reps at ${latest.weightKg}kg before increasing weight."
+            else -> "Build rep quality at ${latest.weightKg}kg (${latest.reps} reps) with a slow 2s lowering phase."
+        }
+    }
+
     // Photo Vault management
     fun togglePhotoHidden(photo: PhotoEntry) {
         viewModelScope.launch { dao.setPhotoHidden(photo.id, !photo.isHidden) }
@@ -699,7 +765,76 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setNotificationsEnabled(enabled: Boolean) {
-        viewModelScope.launch { settingsRepo.setNotificationsEnabled(enabled) }
+        viewModelScope.launch {
+            val s = settingsRepo.getSettingsOnce()
+            setReminderEnabledAndTime(enabled, s.reminderHour, s.reminderMinute)
+        }
+    }
+
+    fun setReminderEnabledAndTime(enabled: Boolean, hour: Int, minute: Int) {
+        viewModelScope.launch {
+            settingsRepo.setNotificationsEnabled(enabled)
+            settingsRepo.setReminderTime(hour, minute)
+            if (enabled) {
+                ReminderHelper.scheduleDailyReminder(app, hour, minute)
+                val formatted = String.format(Locale.US, "%02d:%02d", hour.coerceIn(0, 23), minute.coerceIn(0, 59))
+                showMessage("Daily reminder set for $formatted")
+            } else {
+                ReminderHelper.cancelDailyReminder(app)
+                showMessage("Daily reminder paused.")
+            }
+        }
+    }
+
+    fun setAppLanguage(language: AppLanguage) {
+        viewModelScope.launch {
+            settingsRepo.setAppLanguage(language.code)
+            showMessage("Language: ${language.label}")
+        }
+    }
+
+    fun setGymPreferences(goal: String, daysPerWeek: Int, equipment: String) {
+        viewModelScope.launch {
+            settingsRepo.setGymPreferences(goal, daysPerWeek, equipment)
+        }
+    }
+
+    fun confirmGymAdult() {
+        viewModelScope.launch {
+            settingsRepo.setGymAdultConfirmed(true)
+        }
+    }
+
+    fun setGithubRepo(repo: String) {
+        viewModelScope.launch {
+            settingsRepo.setGithubRepo(repo)
+        }
+    }
+
+    fun checkForUpdate(repoOverride: String? = null) {
+        viewModelScope.launch {
+            val s = settingsRepo.getSettingsOnce()
+            val repo = (repoOverride ?: s.githubRepo).trim()
+            if (repo.isNotBlank()) settingsRepo.setGithubRepo(repo)
+            _updateState.value = UpdateCheckState.Checking
+            _updateState.value = updateManager.checkLatestRelease(repo)
+        }
+    }
+
+    fun downloadUpdate(info: UpdateCheckState.UpdateAvailable) {
+        viewModelScope.launch {
+            _updateState.value = UpdateCheckState.Downloading(0, info.assetName)
+            val result = updateManager.downloadApk(info.downloadUrl, info.assetName) { pct ->
+                _updateState.value = UpdateCheckState.Downloading(pct, info.assetName)
+            }
+            _updateState.value = result
+        }
+    }
+
+    fun installUpdate(apkFile: File) {
+        updateManager.launchInstallIntent(apkFile).onFailure { err ->
+            showMessage(err.localizedMessage ?: "Unable to launch installer.")
+        }
     }
 
     fun setWeightUnit(unit: String) {
@@ -777,6 +912,38 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                             })
                         }
                     })
+                    put("workoutLogs", JSONArray().apply {
+                        dao.getAllWorkoutsOnce().forEach {
+                            put(JSONObject().apply {
+                                put("exerciseName", it.exerciseName)
+                                put("weightKg", it.weightKg)
+                                put("reps", it.reps)
+                                put("isPr", it.isPr)
+                                put("timestampMs", it.timestampMs)
+                            })
+                        }
+                    })
+                    put("planExercises", JSONArray().apply {
+                        dao.getAllPlanExercisesOnce().forEach {
+                            put(JSONObject().apply {
+                                put("exerciseName", it.exerciseName)
+                                put("muscleGroup", it.muscleGroup)
+                                put("tier", it.tier)
+                                put("sets", it.sets)
+                                put("reps", it.reps)
+                                put("restSec", it.restSec)
+                            })
+                        }
+                    })
+                    put("settings", JSONObject().apply {
+                        put("language", s.appLanguage)
+                        put("gymGoal", s.gymGoal)
+                        put("gymDaysPerWeek", s.gymDaysPerWeek)
+                        put("gymEquipment", s.gymEquipment)
+                        put("reminderHour", s.reminderHour)
+                        put("reminderMinute", s.reminderMinute)
+                        put("githubRepo", s.githubRepo)
+                    })
                 }
                 val file = File(app.cacheDir, "aura_prime_export.json")
                 file.writeText(root.toString(2))
@@ -793,6 +960,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
 
     fun resetEntireApp() {
         viewModelScope.launch {
+            ReminderHelper.cancelDailyReminder(app)
             photoVault.clearAllVaultFiles()
             dao.clearPhotos()
             dao.clearAnalyses()
@@ -800,11 +968,13 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             dao.clearChats()
             dao.clearMetrics()
             dao.clearWorkouts()
+            dao.clearPlanExercises()
             dao.clearBookmarks()
             dao.clearCustomHacks()
             settingsRepo.resetAll()
             refreshStorageBytes()
             _connectionState.value = ConnectionTestState.Idle
+            _updateState.value = UpdateCheckState.Idle
             showMessage("App reset ho gaya.")
         }
     }

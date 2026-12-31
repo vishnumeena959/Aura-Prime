@@ -48,6 +48,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -78,6 +79,8 @@ import com.example.ui.screens.OnboardingFlow
 import com.example.ui.screens.ProgressScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SplashScreen
+import com.example.ui.i18n.AppStrings
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.AccentOption
 import com.example.ui.theme.AuraPrimeTheme
 import com.example.ui.theme.LocalAuraAccent
@@ -97,8 +100,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val settings by viewModel.settings.collectAsStateWithLifecycle()
+            val appStrings = remember(settings.appLanguage) { AppStrings.forLanguage(settings.language) }
             AuraPrimeTheme(accentOption = AccentOption.fromId(settings.accentId)) {
-                AuraPrimeRoot(vm = viewModel)
+                CompositionLocalProvider(LocalAppStrings provides appStrings) {
+                    AuraPrimeRoot(vm = viewModel)
+                }
             }
         }
     }
@@ -113,10 +119,12 @@ private fun AuraPrimeRoot(vm: AuraViewModel) {
     val recentTasks by vm.recentTasks.collectAsStateWithLifecycle()
     val metrics by vm.allMetrics.collectAsStateWithLifecycle()
     val workoutLogs by vm.workoutLogs.collectAsStateWithLifecycle()
+    val planExercises by vm.planExercises.collectAsStateWithLifecycle()
     val bookmarks by vm.bookmarks.collectAsStateWithLifecycle()
     val customHacks by vm.customHacks.collectAsStateWithLifecycle()
     val moduleStates by vm.moduleStates.collectAsStateWithLifecycle()
     val connectionState by vm.connectionState.collectAsStateWithLifecycle()
+    val updateState by vm.updateState.collectAsStateWithLifecycle()
     val askAiState by vm.askAiState.collectAsStateWithLifecycle()
     val storageBytes by vm.storageBytes.collectAsStateWithLifecycle()
     val toastMsg by vm.toastMessage.collectAsStateWithLifecycle()
@@ -158,6 +166,7 @@ private fun AuraPrimeRoot(vm: AuraViewModel) {
     }
 
     val accent = LocalAuraAccent.current
+    val strings = LocalAppStrings.current
 
     Scaffold(
         modifier = Modifier
@@ -242,10 +251,10 @@ private fun AuraPrimeRoot(vm: AuraViewModel) {
                         NavigationBarItem(
                             selected = selected,
                             onClick = { currentTab = tab },
-                            icon = { Icon(icon, contentDescription = tab.label, modifier = Modifier.size(22.dp)) },
+                            icon = { Icon(icon, contentDescription = strings.tabLabel(tab), modifier = Modifier.size(22.dp)) },
                             label = {
                                 Text(
-                                    tab.label,
+                                    strings.tabLabel(tab),
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium),
                                 )
                             },
@@ -272,6 +281,7 @@ private fun AuraPrimeRoot(vm: AuraViewModel) {
                 SettingsScreen(
                     settings = settings,
                     connectionState = connectionState,
+                    updateState = updateState,
                     vm = vm,
                     onBack = { showSettings = false },
                 )
@@ -320,6 +330,7 @@ private fun AuraPrimeRoot(vm: AuraViewModel) {
                         analyses = analyses,
                         moduleStates = moduleStates,
                         workoutLogs = workoutLogs,
+                        planExercises = planExercises,
                         bookmarks = bookmarks,
                         customHacks = customHacks,
                         selectedSubTab = bodySubTab,

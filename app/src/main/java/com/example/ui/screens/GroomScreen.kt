@@ -61,6 +61,7 @@ import com.example.ui.components.ModuleModelChip
 import com.example.ui.components.ModuleStatusBanner
 import com.example.ui.components.PhotoActionButtons
 import com.example.ui.components.SubTabStrip
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.LocalAuraAccent
 import com.example.ui.theme.ObsidianBase
 import com.example.ui.theme.ObsidianBorder
@@ -84,6 +85,7 @@ fun GroomScreen(
     vm: AuraViewModel,
     onOpenSettings: () -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -93,7 +95,7 @@ fun GroomScreen(
     ) {
         item {
             SubTabStrip(
-                tabs = GroomSubTab.entries.map { it.label },
+                tabs = GroomSubTab.entries.map { strings.groomSubTab(it) },
                 selectedIndex = selectedSubTab,
                 onSelect = onSelectSubTab,
             )

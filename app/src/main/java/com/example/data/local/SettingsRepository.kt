@@ -52,6 +52,14 @@ class SettingsRepository(private val context: Context) {
         val LAST_BLOAT_SCORE = intPreferencesKey("last_bloat_score")
         val LAST_SKIN_SCORE = intPreferencesKey("last_skin_score")
         val FACE_SHAPE = stringPreferencesKey("face_shape")
+        val APP_LANGUAGE = stringPreferencesKey("app_language")
+        val GYM_GOAL = stringPreferencesKey("gym_goal")
+        val GYM_DAYS_PER_WEEK = intPreferencesKey("gym_days_per_week")
+        val GYM_EQUIPMENT = stringPreferencesKey("gym_equipment")
+        val GYM_ADULT_CONFIRMED = booleanPreferencesKey("gym_adult_confirmed")
+        val REMINDER_HOUR = intPreferencesKey("reminder_hour")
+        val REMINDER_MINUTE = intPreferencesKey("reminder_minute")
+        val GITHUB_REPO = stringPreferencesKey("github_repo")
     }
 
     val settingsFlow: Flow<UserSettings> = context.auraDataStore.data.map { prefs ->
@@ -90,6 +98,14 @@ class SettingsRepository(private val context: Context) {
             lastBloatScore = prefs[Keys.LAST_BLOAT_SCORE] ?: 48,
             lastSkinScore = prefs[Keys.LAST_SKIN_SCORE] ?: 62,
             faceShape = prefs[Keys.FACE_SHAPE] ?: "Oval",
+            appLanguage = prefs[Keys.APP_LANGUAGE] ?: "hinglish",
+            gymGoal = prefs[Keys.GYM_GOAL] ?: "Recomp",
+            gymDaysPerWeek = prefs[Keys.GYM_DAYS_PER_WEEK] ?: 4,
+            gymEquipment = prefs[Keys.GYM_EQUIPMENT] ?: "Full Gym",
+            gymAdultConfirmed = prefs[Keys.GYM_ADULT_CONFIRMED] ?: false,
+            reminderHour = prefs[Keys.REMINDER_HOUR] ?: 8,
+            reminderMinute = prefs[Keys.REMINDER_MINUTE] ?: 0,
+            githubRepo = prefs[Keys.GITHUB_REPO].orEmpty(),
         )
     }
 
@@ -221,6 +237,33 @@ class SettingsRepository(private val context: Context) {
             it[Keys.BASELINE_TIER] = tier
             it[Keys.BASELINE_SCORE] = score
         }
+    }
+
+    suspend fun setAppLanguage(languageCode: String) {
+        context.auraDataStore.edit { it[Keys.APP_LANGUAGE] = languageCode }
+    }
+
+    suspend fun setGymPreferences(goal: String, daysPerWeek: Int, equipment: String) {
+        context.auraDataStore.edit {
+            it[Keys.GYM_GOAL] = goal
+            it[Keys.GYM_DAYS_PER_WEEK] = daysPerWeek.coerceIn(2, 6)
+            it[Keys.GYM_EQUIPMENT] = equipment
+        }
+    }
+
+    suspend fun setGymAdultConfirmed(confirmed: Boolean) {
+        context.auraDataStore.edit { it[Keys.GYM_ADULT_CONFIRMED] = confirmed }
+    }
+
+    suspend fun setReminderTime(hour: Int, minute: Int) {
+        context.auraDataStore.edit {
+            it[Keys.REMINDER_HOUR] = hour.coerceIn(0, 23)
+            it[Keys.REMINDER_MINUTE] = minute.coerceIn(0, 59)
+        }
+    }
+
+    suspend fun setGithubRepo(repo: String) {
+        context.auraDataStore.edit { it[Keys.GITHUB_REPO] = repo.trim().removePrefix("https://github.com/").trim('/') }
     }
 
     suspend fun resetAll() {

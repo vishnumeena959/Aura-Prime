@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.GeminiModelOption
 import com.example.ui.ModuleUiState
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.LocalAuraAccent
 import com.example.ui.theme.ObsidianBorder
 import com.example.ui.theme.ObsidianCard
@@ -340,6 +341,7 @@ fun ApiKeyMissingBanner(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
     AuraCard(
         modifier = modifier.testTag("api_key_missing_banner"),
         highlighted = true,
@@ -358,9 +360,9 @@ fun ApiKeyMissingBanner(
             }
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text("API key add karo", style = MaterialTheme.typography.titleSmall, color = StatusAmber)
+                Text(strings.apiKeyBannerTitle, style = MaterialTheme.typography.titleSmall, color = StatusAmber)
                 Text(
-                    "AI Vision scans & Ask AI unlock karne ke liye Settings kholo. Tasks/gallery key ke bina bhi chalte hain.",
+                    strings.apiKeyBannerSubtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
                 )
@@ -518,9 +520,9 @@ fun AskAiActionRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
             ) {
-                Icon(Icons.Default.AutoAwesome, contentDescription = "Ask AI", tint = accent.accent, modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.AutoAwesome, contentDescription = LocalAppStrings.current.homeAskAi, tint = accent.accent, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Ask AI", style = MaterialTheme.typography.labelMedium, color = accent.accent)
+                Text(LocalAppStrings.current.homeAskAi, style = MaterialTheme.typography.labelMedium, color = accent.accent)
             }
         }
         if (onFeedbackRegen != null) {

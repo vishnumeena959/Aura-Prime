@@ -42,6 +42,7 @@ jobs:
           ./gradlew --version --no-daemon
 
       - name: Build debug APK (assembleDebug)
+        id: build_apk
         run: |
           if [ ! -f debug.keystore ]; then
             keytool -genkeypair -v \
@@ -55,20 +56,27 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
           ./gradlew :app:assembleDebug --no-daemon
+          VERSION_CODE=$(grep -E 'versionCode\s*=' app/build.gradle.kts | grep -oE '[0-9]+' | head -n 1)
+          VERSION_NAME=$(grep -E 'versionName\s*=' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/' | head -n 1)
+          APK_NAME="aura-prime-${VERSION_CODE}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "${APK_NAME}"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AURA-PRIME-debug-b${{ github.run_number }}
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: aura-prime-${{ steps.build_apk.outputs.version_code }}-b${{ github.run_number }}
+          path: ${{ steps.build_apk.outputs.apk_name }}
           if-no-files-found: error
 
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: AURA PRIME v1.0.${{ github.run_number }}
-          files: app/build/outputs/apk/debug/app-debug.apk
+          tag_name: v${{ steps.build_apk.outputs.version_name }}-b${{ github.run_number }}
+          name: AURA PRIME v${{ steps.build_apk.outputs.version_name }} (build ${{ github.run_number }}, code ${{ steps.build_apk.outputs.version_code }})
+          files: ${{ steps.build_apk.outputs.apk_name }}
           draft: false
           prerelease: false
           make_latest: true

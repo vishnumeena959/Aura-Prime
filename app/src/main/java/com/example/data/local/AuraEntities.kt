@@ -89,3 +89,17 @@ data class CustomHackEntity(
     val apply30s: String,
     val createdAtMs: Long = System.currentTimeMillis(),
 )
+
+@Entity(tableName = "plan_exercises")
+data class PlanExerciseEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val exerciseName: String,
+    val muscleGroup: String,
+    val tier: String,
+    val sets: String,
+    val reps: String,
+    val restSec: Int,
+    val formCue: String,
+    val safetyNote: String,
+    val addedAtMs: Long = System.currentTimeMillis(),
+)

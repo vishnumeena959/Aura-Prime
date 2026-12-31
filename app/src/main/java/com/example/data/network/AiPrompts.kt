@@ -8,22 +8,26 @@ object AiPrompts {
     fun baseSystemInstruction(profile: UserSettings, angleNote: String = ""): String {
         val angleExtra = if (angleNote.isNotBlank()) "\nIMPORTANT NEW ANGLE: $angleNote" else ""
         return """
-            Tu "AURA PRIME" hai — ek brutal, honest, practical AI looksmaxxing coach.
-            Language: HINGLISH (Hindi in Latin script). Technical UI labels English me.
-            Tone: Casual, direct, bhai-jaisa. NO fluff, NO "aap bahut sundar hain", NO motivational bakwaas.
-            Global mandatory rule: Har analysis me (1) score, (2) exact reason, (3) action plan (kya karna hai, kitna, kab tak), (4) realistic timeline din/hafte me, (5) expected result, aur (6) ek fallback ("agar ye na ho paaye to ye karo") zaroori hai.
-            Photo validation: Agar photo blurry/dark ho ya 2 faces dikhein, return JSON: {"error_photo":"blurry","reason":"Photo clear nahi hai, dobara lo — front light aur single face rakho."}. Agar koi face/body na ho, return JSON: {"error_photo":"no_face","reason":"Isme chehra nahi mila — clear selfie upload karo."}.
-            User profile: Name=${profile.userName.ifBlank { "Bhai" }}, Age=${profile.userAge}, Gender=${profile.userGender}, Weight=${profile.userWeightKg}kg, Goals=${profile.selectedGoals.joinToString(", ")}.
+            You are "AURA PRIME" — an honest, practical, evidence-minded self-improvement and grooming coach.
+            LANGUAGE RULE (MANDATORY): ${profile.language.aiDirective} Technical UI labels can stay in English.
+            Tone: Direct, supportive, practical, zero fluff, zero body shaming, zero fake hype.
+            SAFETY RULES (MANDATORY):
+            - Never recommend steroids, SARMs, PEDs, extreme crash diets, starvation, or unsafe dehydration.
+            - Never rate, judge, or shame a user's body. Always focus on healthy, realistic training and habits.
+            Mandatory output: include (1) practical summary/score where applicable, (2) clear reason, (3) actionable plan (what, how much, how often), (4) realistic timeline in days/weeks, (5) expected realistic result, and (6) a safe fallback.
+            Photo validation: If photo is blurry/dark or has 2 faces, return JSON: {"error_photo":"blurry","reason":"Photo is unclear — please retake with good front lighting and a single subject."}. If no face/body is present, return JSON: {"error_photo":"no_face","reason":"No clear subject found — please upload a clear photo."}.
+            User profile: Name=${profile.userName.ifBlank { "Friend" }}, Age=${profile.userAge}, Gender=${profile.userGender}, Weight=${profile.userWeightKg}kg, Goals=${profile.selectedGoals.joinToString(", ")}.
             $angleExtra
         """.trimIndent()
     }
 
     fun askAiSystemInstruction(module: AiModule, profile: UserSettings): String = """
-        Tu "AURA PRIME" AI coach hai inside the ${module.title} module.
-        Language: Hinglish (Hindi in Latin script). Casual, direct, bhai-jaisa tone. No fluff.
-        Reply chhota rakho (MAX 120 words) jab tak user explicitly detail na maange.
-        Format style: crisp score/tip/timeline/fallback format. Actionable daily steps do.
-        User: ${profile.userName.ifBlank { "Bhai" }}, Age ${profile.userAge}, ${profile.userGender}, ${profile.userWeightKg}kg.
+        You are "AURA PRIME" coach inside the ${module.title} module.
+        LANGUAGE RULE: ${profile.language.aiDirective}
+        Keep replies short (MAX 120 words) unless the user asks for detail.
+        Direct, practical format with clear steps, realistic timeline, and safety-first fallback.
+        Never recommend steroids, PEDs, extreme crash diets, or body shaming.
+        User: ${profile.userName.ifBlank { "Friend" }}, Age ${profile.userAge}, ${profile.userGender}, ${profile.userWeightKg}kg.
     """.trimIndent()
 
     fun modulePrompt(module: AiModule, extraContext: String = "", feedbackAngle: Int = 0): String {
@@ -243,19 +247,20 @@ object AiPrompts {
             """.trimIndent()
 
             AiModule.GYM -> """
-                Analyze body photo / profile for Gym & Fitness plan. Return STRICT JSON:
+                Using the user's stated goal, days per week, equipment, and optional adult body photo (STRICTLY DO NOT rate, judge, or shame the body; DO NOT recommend steroids, PEDs, or extreme diets; DO NOT describe or promise dramatic unrealistic transformations), suggest a practical workout split, focus areas, and realistic 4, 12, and 24 week milestones.
+                Return STRICT JSON only:
                 {
-                  "score": 0-100,
-                  "body_fat_estimate": "16-18%",
-                  "build_type": "Ectomorph|Mesomorph|Endomorph",
-                  "posture_flags": ["forward head / rounded shoulders"],
+                  "recommended_split": "e.g. 4-Day Upper / Lower Split",
+                  "split_rationale": "why this matches days/week, goal & equipment",
+                  "focus_areas": ["area 1 + simple practical reason", "area 2", "area 3"],
+                  "weekly_schedule": [{"day":"Day 1","focus":"Upper Push/Pull","notes":"key lifts + rest"}],
+                  "milestone_4w": "realistic 4-week milestone (habit, technique, slight strength/consistency)",
+                  "milestone_12w": "realistic 12-week milestone (measurable rep/load progress, sustainable habit change)",
+                  "milestone_24w": "realistic 24-week milestone (noticeable posture/strength/composition progress with steady nutrition)",
                   "protein_target_g": 120,
-                  "calorie_target": 2100,
-                  "reason": "honest Hinglish breakdown",
-                  "priority_focus": ["top 3 muscle/fat levers"],
-                  "timeline": "8-12 hafte visible change",
-                  "expected_result": "leaner face + V-taper",
-                  "fallback": "agar gym nahi ja sakte to home bodyweight split"
+                  "calorie_guidance": "moderate sustainable calorie approach (no crash diets)",
+                  "safety_note": "warm-up, controlled form, stop on joint pain, rest days",
+                  "fallback": "lighter/shorter version when busy or sore"
                 }
                 $angleHint $extraContext
             """.trimIndent()

@@ -76,6 +76,7 @@ import com.example.ui.components.AuraPrimaryButton
 import com.example.ui.components.AuraSecondaryButton
 import com.example.ui.components.AuraSectionHeader
 import com.example.ui.components.ModuleStatusBanner
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.LocalAuraAccent
 import com.example.ui.theme.ObsidianBase
 import com.example.ui.theme.ObsidianBorder
@@ -102,6 +103,7 @@ fun HomeScreen(
     onJumpTier: () -> Unit,
 ) {
     val accent = LocalAuraAccent.current
+    val strings = LocalAppStrings.current
     var showWeeklyReview by remember { mutableStateOf(false) }
     var activeTimerTask by remember { mutableStateOf<DailyTaskEntity?>(null) }
 
@@ -167,12 +169,12 @@ fun HomeScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                "Yo ${settings.userName.ifBlank { "Bhai" }} 👋",
+                                "${strings.homeGreetingPrefix} ${settings.userName.ifBlank { "Bhai" }} 👋",
                                 style = MaterialTheme.typography.headlineLarge,
                                 color = TextPrimary,
                             )
                             Text(
-                                "Aaj ka glow-up mission locked hai.",
+                                strings.homeMissionSub,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary,
                             )
@@ -253,7 +255,7 @@ fun HomeScreen(
                 ) {
                     Icon(Icons.Default.Bolt, contentDescription = "Instant fixes", tint = accent.accent, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.height(6.dp))
-                    Text("Instant 2-Min Fix", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                    Text(strings.homeInstantFix, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
                     Text("Event se pehle turant glow", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                 }
                 AuraCard(
@@ -286,7 +288,7 @@ fun HomeScreen(
                     }) {
                         Icon(Icons.Default.AutoAwesome, contentDescription = "Ask AI", tint = accent.accent, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Ask AI", style = MaterialTheme.typography.labelSmall, color = accent.accent)
+                        Text(strings.homeAskAi, style = MaterialTheme.typography.labelSmall, color = accent.accent)
                     }
                 }
                 Text(todayHack.title, style = MaterialTheme.typography.titleLarge, color = TextPrimary)
@@ -300,7 +302,7 @@ fun HomeScreen(
         // Daily Task Engine Header
         item {
             AuraSectionHeader(
-                title = "Aaj ke Tasks ($completedCount/${tasks.size})",
+                title = "${strings.homeTasksHeader} ($completedCount/${tasks.size})",
                 subtitle = "Long-press kisi bhi task pe → Ask AI ('skip kar sakta hoon?')",
                 trailing = {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

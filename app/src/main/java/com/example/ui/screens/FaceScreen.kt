@@ -61,6 +61,7 @@ import com.example.ui.components.ModuleModelChip
 import com.example.ui.components.ModuleStatusBanner
 import com.example.ui.components.PhotoActionButtons
 import com.example.ui.components.SubTabStrip
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.LocalAuraAccent
 import com.example.ui.theme.ObsidianBase
 import com.example.ui.theme.ObsidianBorder
@@ -91,6 +92,7 @@ fun FaceScreen(
     vm: AuraViewModel,
     onOpenSettings: () -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -100,7 +102,7 @@ fun FaceScreen(
     ) {
         item {
             SubTabStrip(
-                tabs = FaceSubTab.entries.map { it.label },
+                tabs = FaceSubTab.entries.map { strings.faceSubTab(it) },
                 selectedIndex = selectedSubTab,
                 onSelect = onSelectSubTab,
             )
