@@ -56,60 +56,17 @@ A Hinglish AI looksmaxxing & grooming coach built natively with **Kotlin** and *
 
 ---
 
-## Build & Sign Automatically via GitHub Actions
+## Build & Publish Automatically via GitHub Actions
 
-The workflow at `.github/workflows/android-release.yml` runs on every push to `main`/`master` and on manual dispatch (`workflow_dispatch`). It:
+The single workflow at `.github/workflows/android-release.yml` runs on every push to `main`/`master` and on manual dispatch (`workflow_dispatch`). No GitHub Secrets are required. It:
 
-1. Runs on `ubuntu-latest` with **JDK 17** and the **preinstalled Android SDK**.
-2. Validates and decodes your persistent signing keystore from GitHub Secrets.
-3. Runs unit & Robolectric tests (`:app:testDebugUnitTest`).
-4. Builds and verifies the signed release APK (`:app:assembleRelease`).
-5. Uploads the APK as an Actions artifact **and** publishes it to **GitHub Releases**.
+1. Checks out the repository.
+2. Sets up **JDK 17** and uses the **preinstalled Android SDK** on `ubuntu-latest`.
+3. Runs the project's Gradle wrapper (`9.3.1`).
+4. Runs `:app:assembleDebug` (generating an ephemeral `debug.keystore` on the runner only if absent — never committed).
+5. Uploads `app/build/outputs/apk/debug/app-debug.apk` as a workflow artifact **and** publishes it to **GitHub Releases** under tag `v1.0.<run_number>`.
 
-### Required GitHub Repository Secrets
-
-Go to **Settings → Secrets and variables → Actions → New repository secret** and add:
-
-| Secret Name | Value |
-| :--- | :--- |
-| `KEYSTORE_BASE64` | Base64-encoded contents of your `my-upload-key.jks` (single line, no spaces) |
-| `STORE_PASSWORD` | The keystore password you chose |
-| `KEY_PASSWORD` | The key password you chose (same as store password if using PKCS12) |
-
-> **Important:** The alias in `app/build.gradle.kts` is `upload`. Keep the keystore file and passwords backed up safely — losing them prevents future updates from installing over older APKs.
-
-### Phone-Only Steps to Create the Signing Key (Termux)
-
-1. Install **Termux** from F-Droid or GitHub Releases (Play Store version is outdated).
-2. Run:
-   ```bash
-   pkg update && pkg upgrade -y
-   pkg install openjdk-17 coreutils -y
-   ```
-3. Generate your persistent keystore (remember the password you pick!):
-   ```bash
-   keytool -genkeypair -v \
-     -keystore ~/my-upload-key.jks \
-     -storetype PKCS12 \
-     -alias upload \
-     -keyalg RSA \
-     -keysize 2048 \
-     -validity 10000
-   ```
-4. Convert the keystore to single-line Base64 and copy it (or save to a text file you delete right after):
-   ```bash
-   base64 -w 0 ~/my-upload-key.jks > ~/keystore.b64
-   cat ~/keystore.b64
-   ```
-5. In your phone browser, open your GitHub repo → **Settings → Secrets and variables → Actions** and add:
-   - `KEYSTORE_BASE64` = full output of `keystore.b64`
-   - `STORE_PASSWORD` = password from Step 3
-   - `KEY_PASSWORD` = same password from Step 3
-6. Save a private offline backup of `~/my-upload-key.jks` (e.g., encrypted cloud note/drive, **never** inside GitHub), then delete the temporary base64 file:
-   ```bash
-   rm -f ~/keystore.b64
-   ```
-7. Trigger a build from **Actions → Android CI & Signed Release → Run workflow** (or push to `main`).
+> **Note:** Because each CI run generates a fresh ephemeral debug keystore on the runner when none is committed, installing a newer debug APK over an older one on your phone may require uninstalling the old version first.
 
 ---
 
@@ -117,17 +74,8 @@ Go to **Settings → Secrets and variables → Actions → New repository secret
 
 ```bash
 chmod +x ./gradlew
-./gradlew :app:testDebugUnitTest
 ./gradlew :app:assembleDebug
-```
-
-For a local signed release build:
-
-```bash
-KEYSTORE_PATH=/path/to/my-upload-key.jks \
-STORE_PASSWORD=your_store_password \
-KEY_PASSWORD=your_key_password \
-./gradlew :app:assembleRelease
+./gradlew :app:testDebugUnitTest
 ```
 
 ---
