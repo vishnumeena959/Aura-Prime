@@ -121,6 +121,19 @@ interface AuraDao {
     @Query("DELETE FROM plan_exercises WHERE id = :id")
     suspend fun deletePlanExerciseById(id: Long)
 
+    // Feature Condition Scores (no attractiveness ratings)
+    @Query("SELECT * FROM feature_condition_scores ORDER BY timestampMs DESC")
+    fun observeConditionScores(): Flow<List<FeatureConditionScoreEntity>>
+
+    @Query("SELECT * FROM feature_condition_scores ORDER BY timestampMs DESC")
+    suspend fun getAllConditionScoresOnce(): List<FeatureConditionScoreEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertConditionScore(score: FeatureConditionScoreEntity): Long
+
+    @Query("DELETE FROM feature_condition_scores WHERE id = :id")
+    suspend fun deleteConditionScoreById(id: Long)
+
     // Bookmarks & Custom Hacks
     @Query("SELECT * FROM bookmarked_hacks ORDER BY savedAtMs DESC")
     fun observeBookmarks(): Flow<List<HackBookmarkEntity>>
@@ -145,6 +158,7 @@ interface AuraDao {
     @Query("DELETE FROM metric_logs") suspend fun clearMetrics()
     @Query("DELETE FROM workout_logs") suspend fun clearWorkouts()
     @Query("DELETE FROM plan_exercises") suspend fun clearPlanExercises()
+    @Query("DELETE FROM feature_condition_scores") suspend fun clearConditionScores()
     @Query("DELETE FROM bookmarked_hacks") suspend fun clearBookmarks()
     @Query("DELETE FROM custom_hacks") suspend fun clearCustomHacks()
 }

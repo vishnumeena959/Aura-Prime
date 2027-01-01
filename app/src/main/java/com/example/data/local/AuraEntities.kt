@@ -103,3 +103,18 @@ data class PlanExerciseEntity(
     val safetyNote: String,
     val addedAtMs: Long = System.currentTimeMillis(),
 )
+
+@Entity(tableName = "feature_condition_scores")
+data class FeatureConditionScoreEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val featureKey: String, // eyes, eyebrows, teeth, lips, skin, hair, beard
+    val currentScore: Float, // 0..10 estimate
+    val potentialScore: Float, // 0..10 estimate
+    val timeRange: String,
+    val beforePhotoPath: String? = null,
+    val afterPhotoPath: String? = null,
+    val homeCareSummary: String = "",
+    val budgetProductsSummary: String = "",
+    val notes: String = "",
+    val timestampMs: Long = System.currentTimeMillis(),
+)

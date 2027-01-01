@@ -60,6 +60,11 @@ class SettingsRepository(private val context: Context) {
         val REMINDER_HOUR = intPreferencesKey("reminder_hour")
         val REMINDER_MINUTE = intPreferencesKey("reminder_minute")
         val GITHUB_REPO = stringPreferencesKey("github_repo")
+        val TAN_TARGET_SHADE = stringPreferencesKey("tan_target_shade")
+        val TAN_PRODUCT_TYPE = stringPreferencesKey("tan_product_type")
+        val TAN_PROGRESS_PERCENT = intPreferencesKey("tan_progress_percent")
+        val TAN_ESTIMATED_SHADE = stringPreferencesKey("tan_estimated_shade")
+        val CONDITION_ADULT_CONFIRMED = booleanPreferencesKey("condition_adult_confirmed")
     }
 
     val settingsFlow: Flow<UserSettings> = context.auraDataStore.data.map { prefs ->
@@ -93,7 +98,7 @@ class SettingsRepository(private val context: Context) {
             lastSkinScanMs = prefs[Keys.LAST_SKIN_SCAN_MS] ?: 0L,
             lastTierScanMs = prefs[Keys.LAST_TIER_SCAN_MS] ?: 0L,
             baselineSummaryJson = prefs[Keys.BASELINE_SUMMARY_JSON].orEmpty(),
-            baselineTier = prefs[Keys.BASELINE_TIER] ?: "MTN",
+            baselineTier = prefs[Keys.BASELINE_TIER] ?: "BASELINE",
             baselineScore = prefs[Keys.BASELINE_SCORE] ?: 58,
             lastBloatScore = prefs[Keys.LAST_BLOAT_SCORE] ?: 48,
             lastSkinScore = prefs[Keys.LAST_SKIN_SCORE] ?: 62,
@@ -106,6 +111,11 @@ class SettingsRepository(private val context: Context) {
             reminderHour = prefs[Keys.REMINDER_HOUR] ?: 8,
             reminderMinute = prefs[Keys.REMINDER_MINUTE] ?: 0,
             githubRepo = prefs[Keys.GITHUB_REPO].orEmpty(),
+            tanTargetShade = prefs[Keys.TAN_TARGET_SHADE] ?: "GOLDEN",
+            tanProductType = prefs[Keys.TAN_PRODUCT_TYPE] ?: "GRADUAL_LOTION",
+            tanProgressPercent = prefs[Keys.TAN_PROGRESS_PERCENT] ?: 0,
+            tanEstimatedShade = prefs[Keys.TAN_ESTIMATED_SHADE].orEmpty(),
+            conditionAdultConfirmed = prefs[Keys.CONDITION_ADULT_CONFIRMED] ?: false,
         )
     }
 
@@ -264,6 +274,26 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setGithubRepo(repo: String) {
         context.auraDataStore.edit { it[Keys.GITHUB_REPO] = repo.trim().removePrefix("https://github.com/").trim('/') }
+    }
+
+    suspend fun setTanPreferences(targetShade: String, productType: String, progressPercent: Int) {
+        context.auraDataStore.edit {
+            it[Keys.TAN_TARGET_SHADE] = targetShade
+            it[Keys.TAN_PRODUCT_TYPE] = productType
+            it[Keys.TAN_PROGRESS_PERCENT] = progressPercent.coerceIn(0, 100)
+        }
+    }
+
+    suspend fun setTanEstimatedShade(estimatedShade: String) {
+        context.auraDataStore.edit {
+            it[Keys.TAN_ESTIMATED_SHADE] = estimatedShade.trim()
+        }
+    }
+
+    suspend fun setConditionAdultConfirmed(confirmed: Boolean) {
+        context.auraDataStore.edit {
+            it[Keys.CONDITION_ADULT_CONFIRMED] = confirmed
+        }
     }
 
     suspend fun resetAll() {

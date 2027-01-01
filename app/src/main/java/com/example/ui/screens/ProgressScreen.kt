@@ -51,11 +51,21 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.data.ConditionFeature
+import com.example.data.local.FeatureConditionScoreEntity
 import com.example.data.local.MetricLogEntity
 import com.example.data.local.PhotoEntry
 import com.example.ui.AuraViewModel
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import com.example.ui.components.AuraCard
 import com.example.ui.components.AuraPill
 import com.example.ui.components.AuraSecondaryButton
@@ -77,12 +87,13 @@ import java.io.File
 fun ProgressScreen(
     photos: List<PhotoEntry>,
     metrics: List<MetricLogEntity>,
+    conditionScores: List<FeatureConditionScoreEntity>,
     storageBytes: Long,
     vm: AuraViewModel,
 ) {
     val accent = LocalAuraAccent.current
     var metricTab by remember { mutableIntStateOf(0) }
-    val metricTypes = listOf("bloat" to "Bloat %", "skin" to "Skin", "tier" to "Tier Score", "weight" to "Weight")
+    val metricTypes = listOf("bloat" to "Bloat %", "skin" to "Skin", "tier" to "Condition", "weight" to "Weight")
     var selectedFilter by remember { mutableStateOf("All") }
     val tagOptions = remember(photos) { listOf("All") + photos.map { it.tag }.distinct() }
     val filteredPhotos = remember(photos, selectedFilter) {
@@ -107,6 +118,105 @@ fun ProgressScreen(
                     AuraSecondaryButton("Compress", icon = Icons.Default.Compress, onClick = { vm.compressAllOldPhotos() })
                 },
             )
+        }
+
+        // Feature Condition Scores: Current vs Potential chart (/10)
+        item {
+            val latestByKey = remember(conditionScores) {
+                conditionScores.groupBy { it.featureKey.lowercase(Locale.US) }
+                    .mapValues { (_, list) -> list.maxByOrNull { it.timestampMs } }
+            }
+            val dateFmt = remember { SimpleDateFormat("dd MMM", Locale.US) }
+            AuraCard(highlighted = true, modifier = Modifier.testTag("condition_chart_card")) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Feature Condition: Current vs Potential", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                        Text("Estimate /10 from photo & lighting · No attractiveness rating", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                    }
+                    AuraPill("${latestByKey.size}/7 saved", accent.accent)
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(modifier = Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(StatusAmber))
+                        Text("Current", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(modifier = Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(StatusMint))
+                        Text("Potential", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                ConditionGroupedBarChart(latestByKey = latestByKey)
+                Spacer(Modifier.height(6.dp))
+                if (conditionScores.isEmpty()) {
+                    Text(
+                        "Showing baseline care guide estimates. Open Face → Scores to save your own estimates and before/after photos.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMuted,
+                    )
+                } else {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Saved Feature History (latest 7)", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = accent.accent)
+                    Spacer(Modifier.height(6.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        conditionScores.take(7).forEach { entry ->
+                            val feat = ConditionFeature.fromKey(entry.featureKey)
+                            val delta = (entry.potentialScore - entry.currentScore).coerceAtLeast(0f)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(ObsidianElevated)
+                                    .border(1.dp, ObsidianBorder, RoundedCornerShape(12.dp))
+                                    .padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                entry.beforePhotoPath?.takeIf { File(it).exists() }?.let { bPath ->
+                                    AsyncImage(
+                                        model = File(bPath),
+                                        contentDescription = "${feat.title} before",
+                                        modifier = Modifier.size(38.dp).clip(RoundedCornerShape(8.dp)),
+                                        contentScale = ContentScale.Crop,
+                                    )
+                                }
+                                entry.afterPhotoPath?.takeIf { File(it).exists() }?.let { aPath ->
+                                    AsyncImage(
+                                        model = File(aPath),
+                                        contentDescription = "${feat.title} after",
+                                        modifier = Modifier.size(38.dp).clip(RoundedCornerShape(8.dp)),
+                                        contentScale = ContentScale.Crop,
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        "${feat.title} · ${String.format(Locale.US, "%.1f", entry.currentScore)} → ${String.format(Locale.US, "%.1f", entry.potentialScore)} / 10",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        "+${String.format(Locale.US, "%.1f", delta)} est. · ${entry.timeRange} · ${dateFmt.format(Date(entry.timestampMs))}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                IconButton(onClick = { vm.deleteConditionScore(entry.id) }) {
+                                    Icon(Icons.Default.Delete, contentDescription = "Delete score", tint = StatusRose, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         // Per-metric graph
@@ -283,3 +393,71 @@ private fun MetricLineChart(values: List<Float>, lineColor: Color) {
         drawPath(path, color = lineColor, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
     }
 }
+
+@Composable
+private fun ConditionGroupedBarChart(latestByKey: Map<String, FeatureConditionScoreEntity?>) {
+    val features = ConditionFeature.entries
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(140.dp)
+                .padding(horizontal = 4.dp),
+        ) {
+            val w = size.width
+            val h = size.height
+            // Horizontal guide lines for 0, 5, 10
+            listOf(0f, 0.5f, 1f).forEach { frac ->
+                val y = h * (1f - frac)
+                drawLine(ObsidianBorder, Offset(0f, y), Offset(w, y), strokeWidth = 1.dp.toPx())
+            }
+            val groupW = w / features.size
+            val barW = (groupW * 0.28f).coerceAtLeast(6.dp.toPx())
+            val gap = 3.dp.toPx()
+
+            features.forEachIndexed { idx, feat ->
+                val saved = latestByKey[feat.key]
+                val cur = (saved?.currentScore ?: feat.defaultCurrent).coerceIn(0f, 10f)
+                val pot = maxOf(cur, (saved?.potentialScore ?: feat.defaultPotential).coerceIn(0f, 10f))
+                val curH = (cur / 10f) * (h - 6.dp.toPx())
+                val potH = (pot / 10f) * (h - 6.dp.toPx())
+                val cx = groupW * idx + groupW / 2f
+                val corner = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+
+                drawRoundRect(
+                    color = StatusAmber,
+                    topLeft = Offset(cx - barW - gap / 2f, h - curH),
+                    size = Size(barW, curH),
+                    cornerRadius = corner,
+                )
+                drawRoundRect(
+                    color = StatusMint,
+                    topLeft = Offset(cx + gap / 2f, h - potH),
+                    size = Size(barW, potH),
+                    cornerRadius = corner,
+                )
+            }
+        }
+        Row(modifier = Modifier.fillMaxWidth()) {
+            features.forEach { feat ->
+                val saved = latestByKey[feat.key]
+                val cur = saved?.currentScore ?: feat.defaultCurrent
+                val pot = maxOf(cur, saved?.potentialScore ?: feat.defaultPotential)
+                val shortName = if (feat == ConditionFeature.EYEBROWS) "Brows" else feat.title
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(shortName, style = MaterialTheme.typography.labelSmall, color = TextPrimary, maxLines = 1)
+                    Text(
+                        "${cur.toInt()}→${pot.toInt()}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMuted,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+

@@ -47,6 +47,16 @@ data class AppStrings(
     val settingsDataBackupTitle: String,
     val settingsExportJson: String,
     val settingsResetApp: String,
+    val tanTitle: String,
+    val tanSubtitle: String,
+    val tanEstimateNote: String,
+    val tanSpfTitle: String,
+    val tanSpfBody: String,
+    val tanAddSpfTask: String,
+    val tanBeforeAfterTitle: String,
+    val tanTargetProgressTitle: String,
+    val tanSafeProductsTitle: String,
+    val tanNoUnsafeTitle: String,
 ) {
     fun tabLabel(tab: MainTab): String = when (tab) {
         MainTab.HOME -> tabHome
@@ -62,7 +72,7 @@ data class AppStrings(
             FaceSubTab.DEBLOAT -> "डीब्लोट"
             FaceSubTab.SKIN -> "त्वचा"
             FaceSubTab.FEATURES -> "होंठ/आँख/भौंह"
-            FaceSubTab.TIER -> "टियर"
+            FaceSubTab.TIER -> "स्कोर"
             FaceSubTab.TEETH -> "दाँत"
         }
         AppLanguage.HINGLISH -> tab.label
@@ -75,6 +85,7 @@ data class AppStrings(
             GroomSubTab.BEARD -> "कट + दाढ़ी"
             GroomSubTab.TRACKER -> "शेप मैप"
             GroomSubTab.FASHION -> "फ़ैशन"
+            GroomSubTab.TAN -> "टैन स्टूडियो"
             GroomSubTab.AUDIT -> "लुक ऑडिट"
         }
         AppLanguage.HINGLISH -> tab.label
@@ -133,6 +144,16 @@ data class AppStrings(
                 settingsDataBackupTitle = "Data Backup & Privacy",
                 settingsExportJson = "Export JSON",
                 settingsResetApp = "Reset App",
+                tanTitle = "Tan Studio",
+                tanSubtitle = "Self-tanner · Gradual lotion · Bronzer only",
+                tanEstimateNote = "Estimate only — phone lighting & camera white balance can shift undertone.",
+                tanSpfTitle = "SPF 30+ Daily Reminder",
+                tanSpfBody = "Self-tanners, gradual lotions, and bronzers give ZERO UV protection. Wear broad-spectrum SPF 30+ every morning and reapply outdoors every 2 hours.",
+                tanAddSpfTask = "Add SPF 30+ to Today's Tasks",
+                tanBeforeAfterTitle = "Before / After Tan Photos",
+                tanTargetProgressTitle = "Target Shade & Progress",
+                tanSafeProductsTitle = "Patch Test, Steps & Removal",
+                tanNoUnsafeTitle = "Strict Safety Boundary",
             )
 
             AppLanguage.HINDI -> AppStrings(
@@ -175,6 +196,16 @@ data class AppStrings(
                 settingsDataBackupTitle = "डेटा बैकअप और प्राइवेसी",
                 settingsExportJson = "JSON एक्सपोर्ट",
                 settingsResetApp = "ऐप रीसेट करें",
+                tanTitle = "टैन स्टूडियो",
+                tanSubtitle = "सेल्फ-टैनर · ग्रैजुअल लोशन · ब्रॉन्ज़र केवल",
+                tanEstimateNote = "केवल अनुमान — लाइटिंग और कैमरा व्हाइट बैलेंस से अंडरटोन अलग दिख सकता है।",
+                tanSpfTitle = "SPF 30+ दैनिक रिमाइंडर",
+                tanSpfBody = "सेल्फ-टैनर, ग्रैजुअल लोशन या ब्रॉन्ज़र UV सुरक्षा नहीं देते। रोज़ सुबह ब्रॉड-स्पेक्ट्रम SPF 30+ लगाएँ और बाहर हर 2 घंटे में दोबारा लगाएँ।",
+                tanAddSpfTask = "आज के टास्क में SPF 30+ जोड़ें",
+                tanBeforeAfterTitle = "पहले / बाद की टैन फोटो",
+                tanTargetProgressTitle = "टारगेट शेड और प्रगति",
+                tanSafeProductsTitle = "पैच टेस्ट, स्टेप्स और रिमूवल",
+                tanNoUnsafeTitle = "सुरक्षा नियम",
             )
 
             AppLanguage.HINGLISH -> AppStrings(
@@ -217,6 +248,16 @@ data class AppStrings(
                 settingsDataBackupTitle = "Data Backup & Privacy",
                 settingsExportJson = "Export JSON",
                 settingsResetApp = "Reset App",
+                tanTitle = "Tan Studio",
+                tanSubtitle = "Self-tanner · Gradual lotion · Bronzer only",
+                tanEstimateNote = "Sirf estimate hai — lighting aur camera white balance se undertone thoda shift ho sakta hai.",
+                tanSpfTitle = "SPF 30+ Daily Reminder",
+                tanSpfBody = "Fake tan (self-tanner, gradual lotion, bronzer) se ZERO UV protection milti hai. Roz subah broad-spectrum SPF 30+ lagao, bahar har 2h me reapply karo.",
+                tanAddSpfTask = "SPF 30+ Task me Add karo",
+                tanBeforeAfterTitle = "Before / After Tan Photos",
+                tanTargetProgressTitle = "Target Shade & Progress",
+                tanSafeProductsTitle = "Patch Test, Steps & Removal",
+                tanNoUnsafeTitle = "Strict Safety Rule",
             )
         }
     }

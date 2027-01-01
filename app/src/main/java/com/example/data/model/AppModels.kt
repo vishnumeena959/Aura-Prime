@@ -53,8 +53,8 @@ enum class AiModule(
         listOf("Castor oil kitne din lagau?", "Mera arch height sahi hai?", "Over-pluck fix kaise karun?")
     ),
     TIER(
-        "tier", "Tier Rating",
-        listOf("Main is tier pe kyu hoon?", "Sabse pehle kaunsa weakest link fix karun?", "90 din me realistically kitna jump?")
+        "tier", "Condition Scores",
+        listOf("Which changeable step should I start first?", "Budget alternative under ₹250?", "When should I see a dentist or dermatologist?")
     ),
     GYM(
         "gym", "Gym & Fitness",
@@ -100,6 +100,10 @@ enum class AiModule(
         "tasks", "Daily Tasks",
         listOf("Ye task skip kar sakta hoon?", "Iska easy 2-min version do", "Aaj mood nahi hai, minimum essentials batao")
     ),
+    TAN(
+        "tan", "Tan Studio",
+        listOf("Self-tanner streaks kaise avoid karun?", "Gradual lotion kitne din me build hota hai?", "Patchy fake tan safely kaise remove karun?")
+    ),
 }
 
 enum class MainTab(val route: String, val label: String) {
@@ -114,7 +118,7 @@ enum class FaceSubTab(val label: String) {
     DEBLOAT("Debloat"),
     SKIN("Skin"),
     FEATURES("Lips/Eyes/Brows"),
-    TIER("Tier"),
+    TIER("Scores"),
     TEETH("Teeth"),
 }
 
@@ -123,6 +127,7 @@ enum class GroomSubTab(val label: String) {
     BEARD("Cut + Beard"),
     TRACKER("Shape Map"),
     FASHION("Fashion"),
+    TAN("Tan Studio"),
     AUDIT("Look Audit"),
 }
 
@@ -193,7 +198,7 @@ data class UserSettings(
     val lastSkinScanMs: Long = 0L,
     val lastTierScanMs: Long = 0L,
     val baselineSummaryJson: String = "",
-    val baselineTier: String = "MTN",
+    val baselineTier: String = "BASELINE",
     val baselineScore: Int = 58,
     val lastBloatScore: Int = 48,
     val lastSkinScore: Int = 62,
@@ -206,6 +211,11 @@ data class UserSettings(
     val reminderHour: Int = 8,
     val reminderMinute: Int = 0,
     val githubRepo: String = "",
+    val tanTargetShade: String = TanShade.GOLDEN.name,
+    val tanProductType: String = TanProductType.GRADUAL_LOTION.name,
+    val tanProgressPercent: Int = 0,
+    val tanEstimatedShade: String = "",
+    val conditionAdultConfirmed: Boolean = false,
 ) {
     val activeGlobalModel: String
         get() = if (useCustomModel && customModelId.isNotBlank()) customModelId.trim() else selectedModel
@@ -280,3 +290,52 @@ data class OutfitFormula(
     val shoes: String,
     val layer: String,
 )
+
+enum class TanShade(
+    val displayName: String,
+    val swatchHex: Long,
+    val highlightHex: Long,
+    val bestFor: String,
+    val finishNote: String,
+) {
+    GOLDEN(
+        displayName = "Golden",
+        swatchHex = 0xFFC59B57,
+        highlightHex = 0xFFE8C984,
+        bestFor = "Cool or Neutral undertones",
+        finishNote = "Soft honey warmth that keeps redness low and avoids looking muddy.",
+    ),
+    BRONZE(
+        displayName = "Bronze",
+        swatchHex = 0xFF9A6638,
+        highlightHex = 0xFFC88E56,
+        bestFor = "Olive or deeper Neutral undertones",
+        finishNote = "Rich toasted depth with balanced brown undertones — skip heavy orange bases.",
+    ),
+    WARM(
+        displayName = "Warm",
+        swatchHex = 0xFFB87943,
+        highlightHex = 0xFFDFA36A,
+        bestFor = "Warm or Golden-Neutral undertones",
+        finishNote = "Sun-kissed amber finish that blends smoothly into warm skin tones.",
+    );
+
+    companion object {
+        fun fromName(name: String): TanShade =
+            entries.firstOrNull { it.name.equals(name, ignoreCase = true) || it.displayName.equals(name, ignoreCase = true) }
+                ?: GOLDEN
+    }
+}
+
+enum class TanProductType(val label: String, val shortNote: String) {
+    SELF_TANNER("Self-Tanner", "Mousse / foam / drops · 4–7 day wear"),
+    GRADUAL_LOTION("Gradual Lotion", "Buildable daily moisturizer · beginner friendly"),
+    BRONZER("Wash-Off Bronzer", "Instant tint · washes off with soap & water"),
+    ;
+
+    companion object {
+        fun fromName(name: String): TanProductType =
+            entries.firstOrNull { it.name.equals(name, ignoreCase = true) || it.label.equals(name, ignoreCase = true) }
+                ?: GRADUAL_LOTION
+    }
+}

@@ -43,6 +43,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.local.AnalysisRecord
+import com.example.data.local.FeatureConditionScoreEntity
+import com.example.data.local.PhotoEntry
 import com.example.data.model.AiModule
 import com.example.data.model.FaceSubTab
 import com.example.data.model.UserSettings
@@ -87,6 +89,8 @@ fun FaceScreen(
     settings: UserSettings,
     analyses: Map<String, AnalysisRecord>,
     moduleStates: Map<String, ModuleUiState>,
+    conditionScores: List<FeatureConditionScoreEntity>,
+    photos: List<PhotoEntry>,
     selectedSubTab: Int,
     onSelectSubTab: (Int) -> Unit,
     vm: AuraViewModel,
@@ -115,7 +119,15 @@ fun FaceScreen(
                 FaceSubTab.DEBLOAT -> DebloatModuleSection(settings, analyses["debloat"], moduleStates["debloat"] ?: ModuleUiState(), vm, onOpenSettings)
                 FaceSubTab.SKIN -> SkinModuleSection(settings, analyses["skin"], moduleStates["skin"] ?: ModuleUiState(), vm, onOpenSettings)
                 FaceSubTab.FEATURES -> LipsEyesBrowsSection(settings, analyses, moduleStates, vm, onOpenSettings)
-                FaceSubTab.TIER -> TierModuleSection(settings, analyses["tier"], moduleStates["tier"] ?: ModuleUiState(), vm, onOpenSettings)
+                FaceSubTab.TIER -> FeatureConditionSection(
+                    settings = settings,
+                    cached = analyses["tier"],
+                    uiState = moduleStates["tier"] ?: ModuleUiState(),
+                    conditionScores = conditionScores,
+                    photos = photos,
+                    vm = vm,
+                    onOpenSettings = onOpenSettings,
+                )
                 FaceSubTab.TEETH -> TeethModuleSection(settings, analyses["teeth"], moduleStates["teeth"] ?: ModuleUiState(), vm, onOpenSettings)
             }
         }
@@ -476,137 +488,6 @@ private fun LipsEyesBrowsSection(
             AskAiActionRow(
                 onAskAi = { vm.openAskAi(module, cached?.jsonResult.orEmpty(), cached?.photoPath) },
                 onFeedbackRegen = { vm.runModuleAnalysis(module, feedbackAngle = 1) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun TierModuleSection(
-    settings: UserSettings,
-    cached: AnalysisRecord?,
-    uiState: ModuleUiState,
-    vm: AuraViewModel,
-    onOpenSettings: () -> Unit,
-) {
-    val accent = LocalAuraAccent.current
-    val json = remember(cached?.jsonResult) { cached?.jsonResult?.let { runCatching { JSONObject(it) }.getOrNull() } }
-    val tier = json?.optString("tier")?.ifBlank { null } ?: settings.baselineTier
-    val score = json?.optInt("overall_score", settings.baselineScore) ?: settings.baselineScore
-    val tiers = listOf("LTN", "MTN", "HTN", "Chadlite", "Chad")
-
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        AuraSectionHeader(
-            title = "Tier Rating (Honest)",
-            subtitle = "No inflation · Re-scan every 14 days",
-            trailing = {
-                ModuleModelChip(settings.effectiveModelFor("tier"), settings.moduleModelOverrides.containsKey("tier")) { vm.setModuleModelOverride("tier", it) }
-            },
-        )
-        ModuleStatusBanner(uiState, onRetry = { vm.runModuleAnalysis(AiModule.TIER) }, onOpenSettings = onOpenSettings)
-
-        AuraCard(highlighted = true) {
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    AuraPill("TUM ABHI IS STAGE PE HO", accent.accent)
-                    Text(tier, style = MaterialTheme.typography.displayLarge, color = accent.accent)
-                    Text(json?.optString("stage_note")?.ifBlank { null } ?: "Honest baseline rating. Front neutral photo upload karke full 12-metric scan karo.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                }
-                AuraScoreGauge(score = score, label = "SCORE", subLabel = "/100")
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                tiers.forEach { t ->
-                    val active = t.equals(tier, ignoreCase = true)
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (active) accent.accent else ObsidianElevated)
-                            .padding(vertical = 6.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(t, style = MaterialTheme.typography.labelSmall, color = if (active) Color(0xFF0A0A0B) else TextMuted, maxLines = 1)
-                    }
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            PhotoActionButtons(
-                createCameraUri = { vm.createCameraCaptureUri().first },
-                onPhotoReady = { uri -> vm.savePhotoAndAnalyze(uri, AiModule.TIER) },
-                galleryLabel = "Upload Selfie",
-                cameraLabel = "14d Re-scan",
-            )
-        }
-
-        // Weakest Link Highlight
-        AuraCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Warning, contentDescription = "Weakest link", tint = StatusRose, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Weakest Link (Pehle Ye Fix Karo)", style = MaterialTheme.typography.titleMedium, color = StatusRose)
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                json?.optString("weakest_link")?.ifBlank { null } ?: "Facial bloat + Skin clarity + Grooming frame — ye teen highest ROI blockers hain jo 30–60 din me dramatic jump dete hain.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextPrimary,
-            )
-        }
-
-        // 12 Sub-scores
-        AuraCard {
-            Text("12 Sub-Scores (/10)", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
-            Spacer(Modifier.height(10.dp))
-            val subs = json?.optJSONArray("sub_scores")
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (subs != null && subs.length() > 0) {
-                    for (i in 0 until subs.length()) {
-                        val s = subs.optJSONObject(i) ?: continue
-                        AuraAnimatedBar(s.optString("label"), s.optDouble("score", 5.5).toFloat(), 10f, s.optString("reason"))
-                    }
-                } else {
-                    listOf(
-                        Triple("Jawline", 5.6f, "Scan se exact gonial/bloat separation niklega"),
-                        Triple("Cheekbones", 5.8f, "Debloat se zygomatic hollow sharp hoga"),
-                        Triple("Canthal Tilt", 5.5f, "Brow framing & squinch posture key"),
-                        Triple("Symmetry", 6.2f, "Back sleeping & equal chewing maintain"),
-                        Triple("Midface Ratio", 5.9f, "Hairstyle volume balance help karega"),
-                        Triple("Skin", 5.2f, "SPF 50 + marks fade = biggest jump"),
-                        Triple("Hair", 6.0f, "Face-shape taper fade upgrade"),
-                        Triple("Teeth", 5.5f, "A3 → A1 target in 3–4 hafte"),
-                        Triple("Grooming", 5.1f, "Brows, neck line, nails sharp rakho"),
-                        Triple("Body Fat", 5.6f, "12–14% BF = natural face chisel"),
-                        Triple("Style", 5.0f, "Fitted neutrals > loud logos"),
-                        Triple("Posture", 5.3f, "Chin tucks + wall angels daily"),
-                    ).forEach { (l, v, r) -> AuraAnimatedBar(l, v, 10f, r) }
-                }
-            }
-        }
-
-        AuraCard {
-            val nextTier = json?.optString("next_tier_target")?.ifBlank { null } ?: "HTN"
-            val days = json?.optInt("next_tier_days", 90) ?: 90
-            Text("$tier → $nextTier Plan (~$days Din)", style = MaterialTheme.typography.titleLarge, color = accent.accent)
-            Spacer(Modifier.height(8.dp))
-            val plan = jsonArrayToList(json?.optJSONArray("next_tier_plan")).ifEmpty {
-                listOf(
-                    "Day 1–14: Debloat strict (<2g sodium, 3L water) + brow/beard line set.",
-                    "Day 15–45: AM/PM budget skin routine + tailored haircut + daily posture.",
-                    "Day 46–90: Lean down toward 12–14% BF + neck curls + capsule wardrobe.",
-                )
-            }
-            plan.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, color = TextPrimary, modifier = Modifier.padding(vertical = 2.dp)) }
-            Spacer(Modifier.height(10.dp))
-            GlobalRuleBlock(
-                timeline = "Realistic: $days din consistent follow karne par tier jump",
-                expectedResult = json?.optString("expected_result")?.ifBlank { null } ?: "+0.7 to +1.2 point realistic SMV/harmony jump.",
-                fallback = json?.optString("fallback")?.ifBlank { null } ?: "Bone structure genetic hai — soft-maxxing levers (BF%, skin, hair, fit) pe 100% max karo.",
-            )
-            Spacer(Modifier.height(12.dp))
-            AskAiActionRow(
-                onAskAi = { vm.openAskAi(AiModule.TIER, cached?.jsonResult.orEmpty(), cached?.photoPath, "Main $tier kyu hoon? Sabse pehle kya fix karun?") },
-                onFeedbackRegen = { vm.runModuleAnalysis(AiModule.TIER, feedbackAngle = 1) },
             )
         }
     }

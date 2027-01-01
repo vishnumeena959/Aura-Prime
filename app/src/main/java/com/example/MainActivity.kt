@@ -120,6 +120,7 @@ private fun AuraPrimeRoot(vm: AuraViewModel) {
     val metrics by vm.allMetrics.collectAsStateWithLifecycle()
     val workoutLogs by vm.workoutLogs.collectAsStateWithLifecycle()
     val planExercises by vm.planExercises.collectAsStateWithLifecycle()
+    val conditionScores by vm.conditionScores.collectAsStateWithLifecycle()
     val bookmarks by vm.bookmarks.collectAsStateWithLifecycle()
     val customHacks by vm.customHacks.collectAsStateWithLifecycle()
     val moduleStates by vm.moduleStates.collectAsStateWithLifecycle()
@@ -311,6 +312,8 @@ private fun AuraPrimeRoot(vm: AuraViewModel) {
                         settings = settings,
                         analyses = analyses,
                         moduleStates = moduleStates,
+                        conditionScores = conditionScores,
+                        photos = visiblePhotos,
                         selectedSubTab = faceSubTab,
                         onSelectSubTab = { faceSubTab = it },
                         vm = vm,
@@ -320,6 +323,7 @@ private fun AuraPrimeRoot(vm: AuraViewModel) {
                         settings = settings,
                         analyses = analyses,
                         moduleStates = moduleStates,
+                        photos = visiblePhotos,
                         selectedSubTab = groomSubTab,
                         onSelectSubTab = { groomSubTab = it },
                         vm = vm,
@@ -341,6 +345,7 @@ private fun AuraPrimeRoot(vm: AuraViewModel) {
                     MainTab.PROGRESS -> ProgressScreen(
                         photos = visiblePhotos,
                         metrics = metrics,
+                        conditionScores = conditionScores,
                         storageBytes = storageBytes,
                         vm = vm,
                     )

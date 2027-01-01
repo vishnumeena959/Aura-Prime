@@ -418,9 +418,9 @@ fun OnboardingFlow(
                     }
 
                     4 -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Text("Baseline Report Ready", style = MaterialTheme.typography.displayMedium, color = TextPrimary)
+                        Text("Starter Plan Ready", style = MaterialTheme.typography.displayMedium, color = TextPrimary)
                         Text(
-                            "Starting snapshot for ${name.ifBlank { "Bhai" }}. Face tab me API key daalte hi real Gemini Vision tier scan unlock hoga.",
+                            "Starting snapshot for ${name.ifBlank { "Friend" }}. Open Face → Scores anytime for photo-estimated condition scores (not a diagnosis, no attractiveness ratings).",
                             style = MaterialTheme.typography.bodyMedium,
                             color = TextSecondary,
                         )
@@ -431,12 +431,12 @@ fun OnboardingFlow(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    AuraPill("STARTING STAGE", accent.accent)
+                                    AuraPill("CARE BASELINE", accent.accent)
                                     Spacer(Modifier.height(8.dp))
-                                    Text("MTN", style = MaterialTheme.typography.displayLarge, color = accent.accent)
-                                    Text("Realistic baseline · High upgrade room", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                    Text("7 Features", style = MaterialTheme.typography.displayMedium, color = accent.accent)
+                                    Text("Eyes, brows, teeth, lips, skin, hair & beard", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                                 }
-                                AuraScoreGauge(score = 58, label = "BASELINE", subLabel = "/100")
+                                AuraScoreGauge(score = 60, label = "ESTIMATE", subLabel = "/100")
                             }
                         }
                         AuraCard {
@@ -498,7 +498,7 @@ fun OnboardingFlow(
                         step = 2
                     }
                     2, 3 -> step++
-                    4 -> onFinish("MTN", 58, """{"tier":"MTN","score":58,"goals":"${goals.joinToString(",")}"}""")
+                    4 -> onFinish("BASELINE", 60, """{"baseline":"condition_only","goals":"${goals.joinToString(",")}"}""")
                 }
             },
             modifier = Modifier.fillMaxWidth(),

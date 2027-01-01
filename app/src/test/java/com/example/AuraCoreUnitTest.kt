@@ -90,8 +90,63 @@ class AuraCoreUnitTest {
             val s = com.example.ui.i18n.AppStrings.forLanguage(lang)
             assertEquals(lang, s.language)
             assertTrue(s.tabHome.isNotBlank() && s.gymTitle.isNotBlank() && s.settingsUpdatesTitle.isNotBlank())
+            assertTrue(s.tanTitle.isNotBlank() && s.groomSubTab(com.example.data.model.GroomSubTab.TAN).isNotBlank())
         }
         assertEquals("होम", com.example.ui.i18n.AppStrings.forLanguage(com.example.data.model.AppLanguage.HINDI).tabHome)
+        assertEquals("टैन स्टूडियो", com.example.ui.i18n.AppStrings.forLanguage(com.example.data.model.AppLanguage.HINDI).groomSubTab(com.example.data.model.GroomSubTab.TAN))
+    }
+
+    @Test
+    fun tanStudio_coversSafeProductsShadesAndPrompts() {
+        assertEquals(3, com.example.data.model.TanShade.entries.size)
+        assertEquals(com.example.data.model.TanShade.GOLDEN, com.example.data.model.TanShade.fromName("unknown"))
+        assertEquals(com.example.data.model.TanShade.BRONZE, com.example.data.model.TanShade.fromName("bronze"))
+        assertEquals(com.example.data.model.TanShade.WARM, com.example.data.model.TanShade.fromName("Warm"))
+
+        assertEquals(3, com.example.data.model.TanProductType.entries.size)
+        com.example.data.model.TanProductType.entries.forEach { type ->
+            val guide = com.example.data.TanStudioData.guideFor(type)
+            assertTrue(guide.patchTest.isNotEmpty())
+            assertTrue(guide.applicationSteps.isNotEmpty())
+            assertTrue(guide.removalSteps.isNotEmpty())
+            assertTrue(guide.cautionNote.contains("SPF 30+"))
+        }
+
+        val tanPrompt = AiPrompts.modulePrompt(AiModule.TAN)
+        assertTrue(tanPrompt.contains("Golden") && tanPrompt.contains("Bronze") && tanPrompt.contains("Warm"))
+        assertTrue(tanPrompt.contains("estimate", ignoreCase = true))
+        assertTrue(tanPrompt.contains("SPF 30+"))
+        assertTrue(tanPrompt.contains("NEVER recommend sunbathing schedules", ignoreCase = true))
+        assertTrue(tanPrompt.contains("tanning beds", ignoreCase = true))
+        assertTrue(tanPrompt.contains("injections", ignoreCase = true))
+        assertTrue(tanPrompt.contains("sprays", ignoreCase = true))
+        assertTrue(tanPrompt.contains("pills", ignoreCase = true))
+    }
+
+    @Test
+    fun featureConditionData_coversAllSevenFeaturesAndSafety() {
+        val expectedKeys = listOf("eyes", "eyebrows", "teeth", "lips", "skin", "hair", "beard")
+        assertEquals(expectedKeys, com.example.data.ConditionFeature.entries.map { it.key })
+
+        com.example.data.ConditionFeature.entries.forEach { feature ->
+            assertTrue("Missing criteria for ${feature.key}", feature.visibleCriteria.isNotBlank())
+            assertTrue("Invalid default range for ${feature.key}", feature.defaultCurrent in 1f..10f && feature.defaultPotential in feature.defaultCurrent..10f)
+            assertTrue("Missing time range for ${feature.key}", feature.realisticTimeRange.isNotBlank())
+            assertTrue("Missing home care for ${feature.key}", feature.homeCareSteps.isNotEmpty())
+            assertTrue("Missing budget product types for ${feature.key}", feature.budgetProductTypes.isNotEmpty())
+            assertTrue("Missing specialist warning for ${feature.key}", feature.specialistWarning.isNotBlank())
+        }
+
+        val prompt = AiPrompts.modulePrompt(AiModule.TIER)
+        expectedKeys.forEach { key ->
+            assertTrue("Prompt missing feature key $key", prompt.contains(key))
+        }
+        assertTrue(prompt.contains("estimate", ignoreCase = true))
+        assertTrue(prompt.contains("not a medical or dental diagnosis", ignoreCase = true))
+        assertTrue(prompt.contains("NEVER rate attractiveness", ignoreCase = true))
+        assertTrue(prompt.contains("dentist or dermatologist", ignoreCase = true))
+        assertTrue(com.example.data.FeatureConditionData.ESTIMATE_DISCLAIMER.contains("not a medical or dental diagnosis", ignoreCase = true))
+        assertTrue(com.example.data.FeatureConditionData.SPECIALIST_BANNER.contains("dentist or dermatologist", ignoreCase = true))
     }
 
     @Test

@@ -45,6 +45,7 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.SeedContent
 import com.example.data.local.AnalysisRecord
+import com.example.data.local.PhotoEntry
 import com.example.data.model.AiModule
 import com.example.data.model.GroomSubTab
 import com.example.data.model.UserSettings
@@ -80,6 +81,7 @@ fun GroomScreen(
     settings: UserSettings,
     analyses: Map<String, AnalysisRecord>,
     moduleStates: Map<String, ModuleUiState>,
+    photos: List<PhotoEntry>,
     selectedSubTab: Int,
     onSelectSubTab: (Int) -> Unit,
     vm: AuraViewModel,
@@ -109,6 +111,7 @@ fun GroomScreen(
                 GroomSubTab.BEARD -> BeardSection(settings, analyses["beard"], moduleStates["beard"] ?: ModuleUiState(), vm, onOpenSettings)
                 GroomSubTab.TRACKER -> BrowBeardTrackerSection(settings, analyses["tracker"], moduleStates["tracker"] ?: ModuleUiState(), vm, onOpenSettings)
                 GroomSubTab.FASHION -> FashionSection(settings, analyses["fashion"], moduleStates["fashion"] ?: ModuleUiState(), vm, onOpenSettings)
+                GroomSubTab.TAN -> TanStudioSection(settings, analyses["tan"], moduleStates["tan"] ?: ModuleUiState(), photos, vm, onOpenSettings)
                 GroomSubTab.AUDIT -> LookAuditSection(settings, analyses["audit"], moduleStates["audit"] ?: ModuleUiState(), vm, onOpenSettings)
             }
         }

@@ -7,6 +7,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.AuraPrimeApplication
+import com.example.data.ConditionFeature
 import com.example.data.ReminderHelper
 import com.example.data.SeedContent
 import com.example.data.UpdateCheckState
@@ -15,6 +16,7 @@ import com.example.data.local.AnalysisRecord
 import com.example.data.local.ChatMessageEntity
 import com.example.data.local.CustomHackEntity
 import com.example.data.local.DailyTaskEntity
+import com.example.data.local.FeatureConditionScoreEntity
 import com.example.data.local.HackBookmarkEntity
 import com.example.data.local.MetricLogEntity
 import com.example.data.local.PhotoEntry
@@ -111,6 +113,9 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val planExercises: StateFlow<List<PlanExerciseEntity>> = dao.observePlanExercises()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val conditionScores: StateFlow<List<FeatureConditionScoreEntity>> = dao.observeConditionScores()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val bookmarks: StateFlow<Set<String>> = dao.observeBookmarks()
@@ -290,12 +295,13 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             val loadingCopy = when (module) {
                 AiModule.DEBLOAT -> "Puffiness aur lymph zones map kar raha hoon…"
                 AiModule.SKIN -> "Acne, pores aur barrier scan ho raha hai…"
-                AiModule.TIER -> "Jawline, ratios aur tier honestly rate kar raha hoon…"
+                AiModule.TIER -> "Estimating visible, changeable condition (no ratings/tiers)…"
                 AiModule.TEETH -> "Shade scale (A1-B1) aur stains check ho rahe hain…"
                 AiModule.HAIRSTYLE -> "Face shape aur hairline map kar raha hoon…"
                 AiModule.BEARD -> "Beard density aur jawline line map ho rahi hai…"
                 AiModule.AUDIT -> "Brutal look-killers rank kar raha hoon…"
                 AiModule.GYM -> "Building your workout split & realistic milestones…"
+                AiModule.TAN -> "Estimating undertone & cosmetic fake-tan shade…"
                 else -> "${module.title} analyze kar raha hoon…"
             }
             updateModuleState(module.key) {
@@ -344,21 +350,60 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     )
                     settingsRepo.recordModuleScan(module.key, primaryScore, faceShape)
+                    if (module == AiModule.TAN) {
+                        val estShade = jsonObj?.optString("recommended_shade").orEmpty()
+                        if (estShade.isNotBlank()) settingsRepo.setTanEstimatedShade(estShade)
+                    }
+                    if (module == AiModule.TIER && jsonObj != null) {
+                        val arr = jsonObj.optJSONArray("features")
+                        if (arr != null && arr.length() > 0) {
+                            for (i in 0 until arr.length()) {
+                                val item = arr.optJSONObject(i) ?: continue
+                                val rawKey = item.optString("key").trim().lowercase(Locale.US)
+                                if (rawKey.isBlank()) continue
+                                val feat = ConditionFeature.fromKey(rawKey)
+                                val cur = item.optDouble("current_score", feat.defaultCurrent.toDouble()).toFloat().coerceIn(1f, 10f)
+                                val pot = maxOf(cur, item.optDouble("potential_score", feat.defaultPotential.toDouble()).toFloat().coerceIn(1f, 10f))
+                                val homeList = mutableListOf<String>()
+                                item.optJSONArray("home_care")?.let { hc ->
+                                    for (j in 0 until hc.length()) {
+                                        val str = hc.optString(j)
+                                        if (str.isNotBlank()) homeList.add(str)
+                                    }
+                                }
+                                val prodList = mutableListOf<String>()
+                                item.optJSONArray("budget_products")?.let { bp ->
+                                    for (j in 0 until bp.length()) {
+                                        val str = bp.optString(j)
+                                        if (str.isNotBlank()) prodList.add(str)
+                                    }
+                                }
+                                dao.insertConditionScore(
+                                    FeatureConditionScoreEntity(
+                                        featureKey = feat.key,
+                                        currentScore = cur,
+                                        potentialScore = pot,
+                                        timeRange = item.optString("time_range").ifBlank { feat.realisticTimeRange },
+                                        beforePhotoPath = resolvedPhotoPath,
+                                        afterPhotoPath = null,
+                                        homeCareSummary = homeList.joinToString(" • "),
+                                        budgetProductsSummary = prodList.joinToString(" • "),
+                                        notes = item.optString("observation").ifBlank { "Photo & lighting estimate only — not a diagnosis." },
+                                    )
+                                )
+                            }
+                        }
+                    }
                     if (primaryScore != null) {
                         when (module) {
                             AiModule.DEBLOAT -> dao.insertMetric(MetricLogEntity(metricType = "bloat", value = primaryScore.toFloat(), dateLabel = todayDisplay()))
                             AiModule.SKIN -> dao.insertMetric(MetricLogEntity(metricType = "skin", value = primaryScore.toFloat(), dateLabel = todayDisplay()))
-                            AiModule.TIER -> {
-                                dao.insertMetric(MetricLogEntity(metricType = "tier", value = primaryScore.toFloat(), dateLabel = todayDisplay()))
-                                val tier = jsonObj?.optString("tier").orEmpty().ifBlank { "MTN" }
-                                settingsRepo.updateBaselineTier(tier, primaryScore)
-                            }
                             else -> Unit
                         }
                     }
                     settingsRepo.addXp(30)
                     updateModuleState(module.key) { it.copy(isLoading = false, progressText = "", error = null) }
-                    showMessage("${module.title} updated · +30 XP")
+                    showMessage(if (module == AiModule.TIER) "Condition estimates saved to Progress · +30 XP" else "${module.title} updated · +30 XP")
                 }
                 is GeminiResult.Error -> {
                     updateModuleState(module.key) {
@@ -805,9 +850,191 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun confirmConditionAdult() {
+        viewModelScope.launch {
+            settingsRepo.setConditionAdultConfirmed(true)
+        }
+    }
+
+    fun saveConditionPhoto(uri: Uri, featureKey: String, isAfter: Boolean, onSaved: (String) -> Unit = {}) {
+        val cleanKey = featureKey.lowercase(Locale.US)
+        val suffix = if (isAfter) "after" else "before"
+        val tag = "cond_${cleanKey}_$suffix"
+        val label = if (isAfter) "After" else "Before"
+        viewModelScope.launch {
+            runCatching {
+                val (path, bytes) = photoVault.saveCompressedFromUri(uri, tag)
+                dao.insertPhoto(
+                    PhotoEntry(
+                        filePath = path,
+                        tag = tag,
+                        dateLabel = todayDisplay(),
+                        fileSizeBytes = bytes,
+                        note = "${ConditionFeature.fromKey(cleanKey).title} $label photo",
+                    )
+                )
+                refreshStorageBytes()
+                path
+            }.onSuccess { path ->
+                onSaved(path)
+                showMessage("${ConditionFeature.fromKey(cleanKey).title} $label photo saved locally.")
+            }.onFailure {
+                showMessage(it.localizedMessage ?: "Unable to save photo.")
+            }
+        }
+    }
+
+    fun saveConditionScore(
+        featureKey: String,
+        currentScore: Float,
+        potentialScore: Float,
+        timeRange: String,
+        beforePhotoPath: String? = null,
+        afterPhotoPath: String? = null,
+        homeCareSummary: String = "",
+        budgetProductsSummary: String = "",
+        notes: String = "",
+    ) {
+        viewModelScope.launch {
+            val feat = ConditionFeature.fromKey(featureKey)
+            val safeCurrent = currentScore.coerceIn(1f, 10f)
+            val safePotential = maxOf(safeCurrent, potentialScore.coerceIn(1f, 10f))
+            dao.insertConditionScore(
+                FeatureConditionScoreEntity(
+                    featureKey = feat.key,
+                    currentScore = safeCurrent,
+                    potentialScore = safePotential,
+                    timeRange = timeRange.ifBlank { feat.realisticTimeRange },
+                    beforePhotoPath = beforePhotoPath,
+                    afterPhotoPath = afterPhotoPath,
+                    homeCareSummary = homeCareSummary,
+                    budgetProductsSummary = budgetProductsSummary,
+                    notes = notes,
+                )
+            )
+            settingsRepo.addXp(10)
+            showMessage("${feat.title} condition estimate saved to Progress · +10 XP")
+        }
+    }
+
+    fun saveAllConditionScores(items: List<FeatureConditionScoreEntity>) {
+        viewModelScope.launch {
+            items.forEach { dao.insertConditionScore(it) }
+            settingsRepo.addXp(25)
+            showMessage("All ${items.size} feature condition estimates saved to Progress · +25 XP")
+        }
+    }
+
+    fun deleteConditionScore(id: Long) {
+        viewModelScope.launch {
+            dao.deleteConditionScoreById(id)
+            showMessage("Saved condition score deleted.")
+        }
+    }
+
+    fun addConditionTasksToToday(
+        feature: ConditionFeature,
+        homeCare: List<String>,
+        products: List<String>,
+    ) {
+        viewModelScope.launch {
+            val existingTitles = dao.getAllTasksOnce()
+                .filter { it.dateKey == todayKey }
+                .map { it.title.lowercase(Locale.US) }
+                .toSet()
+            val toAdd = mutableListOf<DailyTaskEntity>()
+            val homeTitle = "${feature.title}: Natural care"
+            if (!existingTitles.contains(homeTitle.lowercase(Locale.US))) {
+                toAdd.add(
+                    DailyTaskEntity(
+                        title = homeTitle,
+                        detail = homeCare.firstOrNull() ?: feature.homeCareSteps.first(),
+                        category = feature.key,
+                        xpReward = 15,
+                        durationSec = 180,
+                        dateKey = todayKey,
+                    )
+                )
+            }
+            val prodTitle = "${feature.title}: Budget routine"
+            if (!existingTitles.contains(prodTitle.lowercase(Locale.US))) {
+                toAdd.add(
+                    DailyTaskEntity(
+                        title = prodTitle,
+                        detail = products.firstOrNull() ?: feature.budgetProductTypes.first(),
+                        category = feature.key,
+                        xpReward = 15,
+                        durationSec = 120,
+                        dateKey = todayKey,
+                    )
+                )
+            }
+            if (toAdd.isEmpty()) {
+                showMessage("${feature.title} care tasks are already on today's list.")
+            } else {
+                dao.insertTasks(toAdd)
+                settingsRepo.addXp(5)
+                showMessage("Added ${toAdd.size} ${feature.title} tasks to today's list · +5 XP")
+            }
+        }
+    }
+
     fun setGithubRepo(repo: String) {
         viewModelScope.launch {
             settingsRepo.setGithubRepo(repo)
+        }
+    }
+
+    fun setTanPreferences(targetShade: String, productType: String, progressPercent: Int) {
+        viewModelScope.launch {
+            settingsRepo.setTanPreferences(targetShade, productType, progressPercent)
+        }
+    }
+
+    fun saveTanProgressPhoto(uri: Uri, isAfter: Boolean) {
+        val tag = if (isAfter) "tan_after" else "tan_before"
+        val label = if (isAfter) "After" else "Before"
+        viewModelScope.launch {
+            runCatching {
+                val (path, bytes) = photoVault.saveCompressedFromUri(uri, tag)
+                dao.insertPhoto(
+                    PhotoEntry(
+                        filePath = path,
+                        tag = tag,
+                        dateLabel = todayDisplay(),
+                        fileSizeBytes = bytes,
+                        note = "Tan Studio $label photo",
+                    )
+                )
+                refreshStorageBytes()
+            }.onSuccess {
+                showMessage("Tan Studio $label photo saved to local vault.")
+            }.onFailure {
+                showMessage(it.localizedMessage ?: "Unable to save photo.")
+            }
+        }
+    }
+
+    fun addSpfTaskForToday() {
+        viewModelScope.launch {
+            val exists = dao.getAllTasksOnce().any {
+                it.dateKey == todayKey && it.title.contains("SPF 30+", ignoreCase = true)
+            }
+            if (exists) {
+                showMessage("SPF 30+ reminder is already in today's tasks.")
+                return@launch
+            }
+            dao.insertTask(
+                DailyTaskEntity(
+                    title = "Apply Broad-Spectrum SPF 30+",
+                    detail = "Fake tan gives ZERO UV protection. Apply generously every morning and reapply every 2 hours outdoors.",
+                    category = "skin",
+                    xpReward = 20,
+                    durationSec = 60,
+                    dateKey = todayKey,
+                )
+            )
+            showMessage("Added SPF 30+ reminder to today's tasks!")
         }
     }
 
@@ -935,6 +1162,20 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                             })
                         }
                     })
+                    put("conditionScores", JSONArray().apply {
+                        dao.getAllConditionScoresOnce().forEach {
+                            put(JSONObject().apply {
+                                put("featureKey", it.featureKey)
+                                put("currentScore", it.currentScore)
+                                put("potentialScore", it.potentialScore)
+                                put("timeRange", it.timeRange)
+                                put("beforePhotoPath", it.beforePhotoPath ?: "")
+                                put("afterPhotoPath", it.afterPhotoPath ?: "")
+                                put("notes", it.notes)
+                                put("timestampMs", it.timestampMs)
+                            })
+                        }
+                    })
                     put("settings", JSONObject().apply {
                         put("language", s.appLanguage)
                         put("gymGoal", s.gymGoal)
@@ -943,6 +1184,10 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                         put("reminderHour", s.reminderHour)
                         put("reminderMinute", s.reminderMinute)
                         put("githubRepo", s.githubRepo)
+                        put("tanTargetShade", s.tanTargetShade)
+                        put("tanProductType", s.tanProductType)
+                        put("tanProgressPercent", s.tanProgressPercent)
+                        put("tanEstimatedShade", s.tanEstimatedShade)
                     })
                 }
                 val file = File(app.cacheDir, "aura_prime_export.json")
@@ -969,6 +1214,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             dao.clearMetrics()
             dao.clearWorkouts()
             dao.clearPlanExercises()
+            dao.clearConditionScores()
             dao.clearBookmarks()
             dao.clearCustomHacks()
             settingsRepo.resetAll()
@@ -984,7 +1230,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         return when (module) {
             AiModule.DEBLOAT -> json.optInt("puffiness_score", -1).takeIf { it >= 0 }
             AiModule.SKIN -> json.optInt("glow_score", -1).takeIf { it >= 0 }
-            AiModule.TIER -> json.optInt("overall_score", -1).takeIf { it >= 0 }
+            AiModule.TIER -> null
             else -> json.optInt("score", -1).takeIf { it >= 0 }
         }
     }

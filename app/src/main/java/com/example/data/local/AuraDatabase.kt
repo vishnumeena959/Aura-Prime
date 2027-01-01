@@ -18,8 +18,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         HackBookmarkEntity::class,
         CustomHackEntity::class,
         PlanExerciseEntity::class,
+        FeatureConditionScoreEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class AuraDatabase : RoomDatabase() {
@@ -49,13 +50,35 @@ abstract class AuraDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `feature_condition_scores` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `featureKey` TEXT NOT NULL,
+                        `currentScore` REAL NOT NULL,
+                        `potentialScore` REAL NOT NULL,
+                        `timeRange` TEXT NOT NULL,
+                        `beforePhotoPath` TEXT,
+                        `afterPhotoPath` TEXT,
+                        `homeCareSummary` TEXT NOT NULL,
+                        `budgetProductsSummary` TEXT NOT NULL,
+                        `notes` TEXT NOT NULL,
+                        `timestampMs` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): AuraDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     AuraDatabase::class.java,
                     "aura_prime.db",
-                ).addMigrations(MIGRATION_1_2)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

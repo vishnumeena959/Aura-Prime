@@ -189,8 +189,8 @@ fun HomeScreen(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
-                                Text(settings.baselineTier, style = MaterialTheme.typography.titleLarge, color = accent.accent)
-                                Text("${settings.baselineScore}/100", style = MaterialTheme.typography.labelSmall, color = TextPrimary)
+                                Text("Scores", style = MaterialTheme.typography.titleMedium, color = accent.accent)
+                                Text("7 features", style = MaterialTheme.typography.labelSmall, color = TextPrimary)
                             }
                         }
                     }

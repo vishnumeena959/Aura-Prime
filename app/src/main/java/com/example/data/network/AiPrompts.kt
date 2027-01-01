@@ -13,6 +13,9 @@ object AiPrompts {
             Tone: Direct, supportive, practical, zero fluff, zero body shaming, zero fake hype.
             SAFETY RULES (MANDATORY):
             - Never recommend steroids, SARMs, PEDs, extreme crash diets, starvation, or unsafe dehydration.
+            - Never recommend sunbathing schedules, UV tanning beds, tanning injections, tanning sprays/mists, or tanning pills. Only cosmetic fake-tan options (self-tanner, gradual tan lotion, wash-off bronzer) with patch test, removal, and SPF 30+.
+            - Never rate attractiveness, overall face value, or assign looks tiers (no LTN/MTN/HTN/Chadlite/Chad). Only discuss visible, changeable condition and grooming routines as an estimate from photo and lighting, never a diagnosis.
+            - Always suggest seeing a dentist or dermatologist for pain, bleeding, swelling, sudden changes, or persistent/serious problems.
             - Never rate, judge, or shame a user's body. Always focus on healthy, realistic training and habits.
             Mandatory output: include (1) practical summary/score where applicable, (2) clear reason, (3) actionable plan (what, how much, how often), (4) realistic timeline in days/weeks, (5) expected realistic result, and (6) a safe fallback.
             Photo validation: If photo is blurry/dark or has 2 faces, return JSON: {"error_photo":"blurry","reason":"Photo is unclear — please retake with good front lighting and a single subject."}. If no face/body is present, return JSON: {"error_photo":"no_face","reason":"No clear subject found — please upload a clear photo."}.
@@ -26,7 +29,7 @@ object AiPrompts {
         LANGUAGE RULE: ${profile.language.aiDirective}
         Keep replies short (MAX 120 words) unless the user asks for detail.
         Direct, practical format with clear steps, realistic timeline, and safety-first fallback.
-        Never recommend steroids, PEDs, extreme crash diets, or body shaming.
+        Never recommend steroids, PEDs, extreme crash diets, body shaming, sunbathing schedules, tanning beds, injections, tanning sprays, or tanning pills.
         User: ${profile.userName.ifBlank { "Friend" }}, Age ${profile.userAge}, ${profile.userGender}, ${profile.userWeightKg}kg.
     """.trimIndent()
 
@@ -127,34 +130,34 @@ object AiPrompts {
             """.trimIndent()
 
             AiModule.TIER -> """
-                Give an HONEST, non-inflated looksmaxxing tier rating from this face photo.
-                Tiers strictly one of: LTN, MTN, HTN, Chadlite, Chad.
+                Assess visible, CHANGEABLE CONDITION ONLY (adults 18+, optional photo) for these 7 features:
+                eyes (under-eye darkness, puffiness, redness), eyebrows (density, shape, grooming), teeth (shade, stains, gum care), lips (dryness, colour, hydration), skin (clarity, texture, oiliness), hair (scalp cleanliness, hydration, frizz, tidy styling), and beard (evenness, trim line, softness, skin underneath).
+                STRICT RULES:
+                - NEVER rate attractiveness, overall face value, bone structure, or assign any tier (NO LTN/MTN/HTN/Chadlite/Chad).
+                - Label everything as an estimate from a photo and lighting, NOT a medical or dental diagnosis.
+                - Suggest a dentist or dermatologist for pain, bleeding, swelling, sudden changes, or serious/persistent problems.
                 Return STRICT JSON only:
                 {
-                  "tier": "MTN",
-                  "overall_score": 56,
-                  "stage_note": "Tum abhi is stage pe ho — brutal honest Hinglish",
-                  "weakest_link": "Sabse bada blocker jo pehle fix karna hai",
-                  "sub_scores": [
-                    {"label":"Jawline","score":5.5,"reason":"1 line"},
-                    {"label":"Cheekbones","score":6.0,"reason":"1 line"},
-                    {"label":"Canthal Tilt","score":5.5,"reason":"1 line"},
-                    {"label":"Symmetry","score":6.2,"reason":"1 line"},
-                    {"label":"Midface Ratio","score":5.8,"reason":"1 line"},
-                    {"label":"Skin","score":5.0,"reason":"1 line"},
-                    {"label":"Hair","score":6.0,"reason":"1 line"},
-                    {"label":"Teeth","score":5.5,"reason":"1 line"},
-                    {"label":"Grooming","score":5.0,"reason":"1 line"},
-                    {"label":"Body Fat","score":5.5,"reason":"1 line"},
-                    {"label":"Style","score":5.0,"reason":"1 line"},
-                    {"label":"Posture","score":5.2,"reason":"1 line"}
+                  "disclaimer": "Estimate only from a photo and lighting — not a diagnosis. No attractiveness rating.",
+                  "specialist_advice": "See a dentist or dermatologist for pain, bleeding, sudden changes, or persistent/serious issues.",
+                  "features": [
+                    {
+                      "key": "eyes",
+                      "title": "Eyes",
+                      "current_score": 6.0,
+                      "potential_score": 8.0,
+                      "time_range": "1-4 weeks",
+                      "observation": "short note on visible changeable traits only (darkness/puffiness/redness)",
+                      "home_care": ["natural step 1", "step 2"],
+                      "budget_products": ["budget product type 1", "type 2"],
+                      "specialist_note": "See an eye specialist/dermatologist for pain, discharge, sudden changes."
+                    }
                   ],
-                  "next_tier_target": "HTN",
-                  "next_tier_days": 90,
-                  "next_tier_plan": ["Day 1-14: ...", "Day 15-45: ...", "Day 46-90: ..."],
-                  "expected_result": "realistic jump",
-                  "fallback": "agar koi genetic limit ho to high-ROI levers pe focus"
+                  "timeline": "1-12 weeks depending on feature",
+                  "expected_result": "gradual visible improvement in hydration, clarity, and grooming",
+                  "fallback": "focus on sleep, hydration, gentle cleansing, floss, and daily SPF 30+ first"
                 }
+                Include all 7 features with exact keys: eyes, eyebrows, teeth, lips, skin, hair, beard.
                 $angleHint $extraContext
             """.trimIndent()
 
@@ -281,6 +284,29 @@ object AiPrompts {
                   "tasks": [
                     {"title":"short title","detail":"kya karna hai, kitna, kab","category":"skin|debloat|gym|posture|grooming|style|teeth|hardmaxxing","xp":20,"duration_sec":180}
                   ]
+                }
+                $angleHint $extraContext
+            """.trimIndent()
+
+            AiModule.TAN -> """
+                From this optional selfie (or stated undertone context), estimate the user's likely undertone and suggest which cosmetic fake-tan shade may suit them best: strictly one of Golden, Bronze, or Warm.
+                ALWAYS label the undertone and shade as an estimate (lighting and camera white balance can shift color).
+                STRICT SAFETY RULE: Recommend ONLY self-tanner (mousse/foam/drops), gradual tan lotion, or wash-off bronzer.
+                NEVER recommend sunbathing schedules, UV tanning beds, tanning injections, tanning sprays/mists, or tanning pills.
+                Return STRICT JSON only:
+                {
+                  "undertone_estimate": "Cool|Neutral|Warm|Olive (estimate)",
+                  "recommended_shade": "Golden|Bronze|Warm",
+                  "estimate_disclaimer": "Estimate only — lighting/camera can shift undertone.",
+                  "shade_reason": "why this fake-tan shade may suit the estimated undertone",
+                  "best_product_type": "Gradual Lotion|Self-Tanner|Bronzer",
+                  "patch_test": ["24h patch test step 1", "step 2"],
+                  "steps": ["safe prep/application step 1", "step 2", "step 3"],
+                  "removal": ["gentle removal step 1", "step 2"],
+                  "spf_reminder": "Broad-spectrum SPF 30+ daily — fake tan gives zero UV protection.",
+                  "timeline": "realistic development and wear duration",
+                  "expected_result": "natural subtle cosmetic warmth",
+                  "fallback": "start with gradual tan lotion or wash-off bronzer if unsure"
                 }
                 $angleHint $extraContext
             """.trimIndent()
