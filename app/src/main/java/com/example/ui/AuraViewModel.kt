@@ -13,9 +13,14 @@ import com.example.data.SeedContent
 import com.example.data.UpdateCheckState
 import com.example.data.UpdateManager
 import com.example.data.local.AnalysisRecord
+import com.example.data.local.ChatCrypto
+import com.example.data.local.ChatMemoryEntity
+import com.example.data.local.ChatMemoryHelper
 import com.example.data.local.ChatMessageEntity
+import com.example.data.local.ChatPhotoEntity
 import com.example.data.local.CustomHackEntity
 import com.example.data.local.DailyTaskEntity
+import com.example.data.local.DecryptedChatPhoto
 import com.example.data.local.FeatureConditionScoreEntity
 import com.example.data.local.HackBookmarkEntity
 import com.example.data.local.MetricLogEntity
@@ -69,6 +74,9 @@ data class AskAiSheetState(
     val attachedContextJson: String = "",
     val attachedPhotoPath: String? = null,
     val quickQuestion: String = "",
+    val pendingPhotoUri: Uri? = null,
+    val referencedPhotoId: String? = null,
+    val showPhotoNotice: Boolean = false,
     val isSending: Boolean = false,
     val error: String? = null,
 )
@@ -78,6 +86,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     val dao = app.database.auraDao()
     val settingsRepo = app.settingsRepo
     val photoVault = app.photoVault
+    private val chatPhotoVault = app.chatPhotoVault
     private val gemini = app.geminiClient
     private val updateManager = UpdateManager(application)
 
@@ -139,6 +148,15 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     private val _askAiState = MutableStateFlow(AskAiSheetState())
     val askAiState: StateFlow<AskAiSheetState> = _askAiState.asStateFlow()
 
+    val aboutMeMemory: StateFlow<String> = dao.observeChatMemory(ChatMemoryHelper.ABOUT_ME_KEY)
+        .map { entity ->
+            if (entity == null) "" else ChatCrypto.decryptStringOrLegacy(entity.encryptedContent).orEmpty()
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+
+    private val _decryptedChatPhotoBytes = MutableStateFlow<Map<String, ByteArray>>(emptyMap())
+    val decryptedChatPhotoBytes: StateFlow<Map<String, ByteArray>> = _decryptedChatPhotoBytes.asStateFlow()
+
     private val _storageBytes = MutableStateFlow(0L)
     val storageBytes: StateFlow<Long> = _storageBytes.asStateFlow()
 
@@ -169,7 +187,37 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
 
     fun isOnline(): Boolean = gemini.isOnline()
 
-    fun observeChat(moduleKey: String): Flow<List<ChatMessageEntity>> = dao.observeChatForModule(moduleKey)
+    fun observeChat(moduleKey: String): Flow<List<ChatMessageEntity>> =
+        dao.observeChatForModule(moduleKey).map { list ->
+            list.map { msg ->
+                val readable = ChatCrypto.decryptStringOrLegacy(msg.text)
+                    ?: "[Encrypted message is not available on this device.]"
+                msg.copy(text = readable)
+            }
+        }
+
+    fun observeChatPhotos(moduleKey: String): Flow<List<DecryptedChatPhoto>> =
+        dao.observeChatPhotosForModule(moduleKey).map { list ->
+            list.map { photo ->
+                val desc = ChatCrypto.decryptStringOrLegacy(photo.encryptedDescription)
+                    ?: "Description unavailable on this device."
+                DecryptedChatPhoto(
+                    id = photo.id,
+                    moduleKey = photo.moduleKey,
+                    encryptedFilePath = photo.encryptedFilePath,
+                    label = photo.label,
+                    description = desc,
+                    timestampMs = photo.timestampMs,
+                    fileAvailable = File(photo.encryptedFilePath).exists(),
+                )
+            }
+        }
+
+    fun observeChatSummary(moduleKey: String): Flow<String> =
+        dao.observeChatMemory(ChatMemoryHelper.summaryKeyFor(moduleKey)).map { entity ->
+            if (entity == null) "" else ChatCrypto.decryptStringOrLegacy(entity.encryptedContent)
+                ?: "[Saved summary unavailable on this device.]"
+        }
 
     private suspend fun seedTodayTasksIfEmpty() {
         val current = dao.getAllTasksOnce().filter { it.dateKey == todayKey }
@@ -539,33 +587,274 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             attachedContextJson = contextJson,
             attachedPhotoPath = photoPath,
             quickQuestion = quickQuestion,
+            pendingPhotoUri = null,
+            referencedPhotoId = null,
+            showPhotoNotice = false,
         )
+        viewModelScope.launch {
+            val noticeShown = dao.getChatMemoryOnce(ChatMemoryHelper.PHOTO_NOTICE_KEY) != null
+            if (!noticeShown && _askAiState.value.isOpen && _askAiState.value.module == module) {
+                _askAiState.value = _askAiState.value.copy(showPhotoNotice = true)
+            }
+        }
+    }
+
+    fun dismissPhotoNotice() {
+        _askAiState.value = _askAiState.value.copy(showPhotoNotice = false)
+        viewModelScope.launch {
+            dao.upsertChatMemory(
+                ChatMemoryEntity(
+                    memoryKey = ChatMemoryHelper.PHOTO_NOTICE_KEY,
+                    encryptedContent = ChatCrypto.encryptString("shown"),
+                )
+            )
+        }
+    }
+
+    fun createChatCameraUri(): Pair<Uri, File> {
+        val file = chatPhotoVault.createCameraOutputFile()
+        val uri = FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", file)
+        return uri to file
+    }
+
+    fun setAskAiPendingPhoto(uri: Uri?) {
+        _askAiState.value = _askAiState.value.copy(pendingPhotoUri = uri, error = null)
+    }
+
+    fun setAskAiReferencedPhoto(photoId: String?) {
+        _askAiState.value = _askAiState.value.copy(referencedPhotoId = photoId)
+    }
+
+    fun loadChatPhotoBytes(photoId: String, encryptedPath: String) {
+        if (_decryptedChatPhotoBytes.value.containsKey(photoId)) return
+        viewModelScope.launch {
+            val bytes = chatPhotoVault.readDecryptedBytes(encryptedPath) ?: return@launch
+            val updated = _decryptedChatPhotoBytes.value.toMutableMap()
+            updated[photoId] = bytes
+            _decryptedChatPhotoBytes.value = updated
+        }
+    }
+
+    fun saveAboutMeMemory(text: String) {
+        val clean = text.trim().take(600)
+        viewModelScope.launch {
+            if (clean.isEmpty()) {
+                dao.deleteChatMemory(ChatMemoryHelper.ABOUT_ME_KEY)
+                showMessage("About me memory cleared.")
+            } else {
+                dao.upsertChatMemory(
+                    ChatMemoryEntity(
+                        memoryKey = ChatMemoryHelper.ABOUT_ME_KEY,
+                        encryptedContent = ChatCrypto.encryptString(clean),
+                        updatedAtMs = System.currentTimeMillis(),
+                    )
+                )
+                showMessage("About me memory saved locally & encrypted.")
+            }
+        }
+    }
+
+    fun deleteAboutMeMemory() {
+        viewModelScope.launch {
+            dao.deleteChatMemory(ChatMemoryHelper.ABOUT_ME_KEY)
+            showMessage("About me memory deleted.")
+        }
     }
 
     fun closeAskAi() {
-        _askAiState.value = _askAiState.value.copy(isOpen = false, error = null)
+        _askAiState.value = _askAiState.value.copy(isOpen = false, error = null, pendingPhotoUri = null, referencedPhotoId = null)
     }
 
     fun sendAskAiMessage(text: String) {
-        val clean = text.trim()
-        if (clean.isEmpty()) return
         val state = _askAiState.value
+        val pendingUri = state.pendingPhotoUri
+        val clean = text.trim().ifBlank { if (pendingUri != null) "Please analyze this photo." else "" }
+        if (clean.isEmpty()) return
+        val moduleKey = state.module.key
+        val explicitRefId = state.referencedPhotoId
+
         viewModelScope.launch {
-            _askAiState.value = state.copy(isSending = true, error = null)
-            dao.insertChatMessage(ChatMessageEntity(moduleKey = state.module.key, role = "user", text = clean))
+            _askAiState.value = _askAiState.value.copy(isSending = true, error = null)
             val s = settingsRepo.getSettingsOnce()
-            val history = dao.getChatForModuleOnce(state.module.key).dropLast(1).map { it.role to it.text }
-            val photoB64 = state.attachedPhotoPath?.takeIf { File(it).exists() }?.let {
-                runCatching { photoVault.fileToCompressedBase64(it, 768, 70) }.getOrNull()
+
+            // Load existing encrypted photos for THIS chat only (before inserting new photo)
+            val existingPhotoEntities = dao.getChatPhotosForModuleOnce(moduleKey)
+            val olderDecryptedPhotos = existingPhotoEntities.map { entity ->
+                val desc = ChatCrypto.decryptStringOrLegacy(entity.encryptedDescription)
+                    ?: "Description unavailable on this device."
+                DecryptedChatPhoto(
+                    id = entity.id,
+                    moduleKey = entity.moduleKey,
+                    encryptedFilePath = entity.encryptedFilePath,
+                    label = entity.label,
+                    description = desc,
+                    timestampMs = entity.timestampMs,
+                    fileAvailable = File(entity.encryptedFilePath).exists(),
+                )
             }
-            val ctx = state.attachedContextJson.ifBlank {
-                dao.getAnalysis(state.module.key)?.jsonResult ?: "User goals: ${s.selectedGoals.joinToString(", ")}, FaceShape: ${s.faceShape}, Tier: ${s.baselineTier}"
+
+            // If user attached a new photo, encrypt & save it locally in chat_vault
+            var newPhotoEntity: ChatPhotoEntity? = null
+            var newPhotoBase64: String? = null
+            if (pendingUri != null) {
+                if (dao.getChatMemoryOnce(ChatMemoryHelper.PHOTO_NOTICE_KEY) == null) {
+                    dao.upsertChatMemory(
+                        ChatMemoryEntity(
+                            memoryKey = ChatMemoryHelper.PHOTO_NOTICE_KEY,
+                            encryptedContent = ChatCrypto.encryptString("shown"),
+                        )
+                    )
+                    _askAiState.value = _askAiState.value.copy(showPhotoNotice = false)
+                }
+                val savedResult = runCatching {
+                    val (encPath, encSize) = chatPhotoVault.saveEncryptedFromUri(pendingUri)
+                    val label = ChatMemoryHelper.nextPhotoLabel(existingPhotoEntities)
+                    val photoId = "cp_${System.currentTimeMillis()}_${existingPhotoEntities.size + 1}"
+                    val defaultDesc = "Photo uploaded on ${todayDisplay()} (no detailed description saved)."
+                    val entity = ChatPhotoEntity(
+                        id = photoId,
+                        moduleKey = moduleKey,
+                        encryptedFilePath = encPath,
+                        encryptedDescription = ChatCrypto.encryptString(defaultDesc),
+                        label = label,
+                        fileSizeBytes = encSize,
+                    )
+                    dao.insertChatPhoto(entity)
+                    val bytes = chatPhotoVault.readDecryptedBytes(encPath)
+                    if (bytes != null) {
+                        val map = _decryptedChatPhotoBytes.value.toMutableMap()
+                        map[photoId] = bytes
+                        _decryptedChatPhotoBytes.value = map
+                    }
+                    val b64 = chatPhotoVault.readDecryptedBase64(encPath, maxDimension = 768, quality = 78)
+                    entity to b64
+                }
+                savedResult.onSuccess { (entity, b64) ->
+                    newPhotoEntity = entity
+                    newPhotoBase64 = b64
+                }.onFailure { err ->
+                    _askAiState.value = _askAiState.value.copy(
+                        isSending = false,
+                        error = err.localizedMessage ?: "Photo could not be saved locally.",
+                    )
+                    return@launch
+                }
             }
-            val sys = AiPrompts.askAiSystemInstruction(state.module, s)
-            when (val res = gemini.sendMultiTurnChat(s, state.module.key, sys, ctx, history, clean, photoB64)) {
+
+            // Clear composer attachment state right away after saving locally
+            _askAiState.value = _askAiState.value.copy(pendingPhotoUri = null, referencedPhotoId = null)
+
+            // Save user message ENCRYPTED locally
+            val storedUserText = ChatCrypto.encryptString(clean)
+            dao.insertChatMessage(
+                ChatMessageEntity(
+                    moduleKey = moduleKey,
+                    role = "user",
+                    text = storedUserText,
+                    photoId = newPhotoEntity?.id,
+                    isEncrypted = true,
+                )
+            )
+
+            // Gather strictly SEPARATE history + running summary for this chat
+            val allModuleMessages = dao.getChatForModuleOnce(moduleKey).dropLast(1)
+            val recentHistory = allModuleMessages.takeLast(ChatMemoryHelper.RECENT_MESSAGE_LIMIT).mapNotNull { msg ->
+                val plain = ChatCrypto.decryptStringOrLegacy(msg.text) ?: return@mapNotNull null
+                msg.role to plain
+            }
+
+            val summaryEntity = dao.getChatMemoryOnce(ChatMemoryHelper.summaryKeyFor(moduleKey))
+            val runningSummary = summaryEntity?.let { ChatCrypto.decryptStringOrLegacy(it.encryptedContent) }.orEmpty()
+            val aboutMeEntity = dao.getChatMemoryOnce(ChatMemoryHelper.ABOUT_ME_KEY)
+            val aboutMe = aboutMeEntity?.let { ChatCrypto.decryptStringOrLegacy(it.encryptedContent) }.orEmpty()
+
+            // Decide if older photo(s) should be re-sent (compare or explicit reference)
+            val selection = ChatMemoryHelper.selectPhotosToResend(
+                query = clean,
+                chatPhotosAscending = olderDecryptedPhotos,
+                hasNewPhotoAttached = newPhotoEntity != null,
+                explicitPhotoId = explicitRefId,
+            )
+
+            val attachedImages = mutableListOf<Pair<String, String>>()
+            val actuallyResentLabels = mutableListOf<String>()
+            var extraUnavailableNote = selection.availabilityNote
+            selection.photosToResend.forEach { oldPhoto ->
+                val oldB64 = chatPhotoVault.readDecryptedBase64(oldPhoto.encryptedFilePath, maxDimension = 768, quality = 74)
+                if (!oldB64.isNullOrBlank()) {
+                    attachedImages.add("${oldPhoto.label} (earlier photo from this chat)" to oldB64)
+                    actuallyResentLabels.add(oldPhoto.label)
+                } else {
+                    extraUnavailableNote = listOfNotNull(
+                        extraUnavailableNote,
+                        "${oldPhoto.label} could not be decrypted or is missing on this device. Say so clearly instead of guessing.",
+                    ).joinToString(" ")
+                }
+            }
+            if (newPhotoEntity != null && !newPhotoBase64.isNullOrBlank()) {
+                attachedImages.add("${newPhotoEntity!!.label} (NEW photo just attached now)" to newPhotoBase64!!)
+            }
+
+            val baseModuleCtx = state.attachedContextJson.ifBlank {
+                dao.getAnalysis(moduleKey)?.jsonResult
+                    ?: "User goals: ${s.selectedGoals.joinToString(", ")}, FaceShape: ${s.faceShape}"
+            }
+            val memoryCtx = ChatMemoryHelper.buildMemoryContextBlock(
+                moduleTitle = state.module.title,
+                moduleContextJson = baseModuleCtx,
+                aboutMe = aboutMe,
+                runningSummary = runningSummary,
+                olderPhotos = olderDecryptedPhotos,
+                resentPhotoLabels = actuallyResentLabels,
+                availabilityNote = extraUnavailableNote,
+                newPhotoAttached = newPhotoEntity != null,
+            )
+
+            val baselinePhotoB64 = if (attachedImages.isEmpty()) {
+                state.attachedPhotoPath?.takeIf { File(it).exists() }?.let {
+                    runCatching { photoVault.fileToCompressedBase64(it, 768, 70) }.getOrNull()
+                }
+            } else null
+
+            val sys = AiPrompts.askAiSystemInstruction(
+                module = state.module,
+                profile = s,
+                hasNewPhotoAttached = newPhotoEntity != null,
+            )
+
+            when (
+                val res = gemini.sendMultiTurnChat(
+                    settings = s,
+                    moduleKey = moduleKey,
+                    systemInstruction = sys,
+                    contextSummary = memoryCtx,
+                    history = recentHistory,
+                    newMessage = clean,
+                    photoBase64 = baselinePhotoB64,
+                    attachedImages = attachedImages,
+                )
+            ) {
                 is GeminiResult.Success -> {
-                    dao.insertChatMessage(ChatMessageEntity(moduleKey = state.module.key, role = "model", text = res.data))
+                    val parsed = ChatMemoryHelper.parsePhotoDescriptionTag(res.data)
+                    // Save short encrypted factual description for the newly attached photo
+                    if (newPhotoEntity != null && !parsed.photoDescription.isNullOrBlank()) {
+                        dao.insertChatPhoto(
+                            newPhotoEntity!!.copy(
+                                encryptedDescription = ChatCrypto.encryptString(parsed.photoDescription)
+                            )
+                        )
+                    }
+                    // Save model reply ENCRYPTED locally
+                    dao.insertChatMessage(
+                        ChatMessageEntity(
+                            moduleKey = moduleKey,
+                            role = "model",
+                            text = ChatCrypto.encryptString(parsed.visibleText),
+                            isEncrypted = true,
+                        )
+                    )
                     _askAiState.value = _askAiState.value.copy(isSending = false, error = null)
+                    maybeUpdateRunningSummary(moduleKey, s)
                 }
                 is GeminiResult.Error -> {
                     _askAiState.value = _askAiState.value.copy(isSending = false, error = res.message)
@@ -574,8 +863,89 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun maybeUpdateRunningSummary(moduleKey: String, settings: UserSettings) {
+        viewModelScope.launch {
+            val allMsgs = dao.getChatForModuleOnce(moduleKey)
+            if (allMsgs.size <= ChatMemoryHelper.RECENT_MESSAGE_LIMIT) return@launch
+            val olderPool = allMsgs.dropLast(ChatMemoryHelper.RECENT_MESSAGE_LIMIT)
+            val summaryKey = ChatMemoryHelper.summaryKeyFor(moduleKey)
+            val existing = dao.getChatMemoryOnce(summaryKey)
+            val lastId = existing?.summarizedUpToMsgId ?: 0L
+            val unsummarized = olderPool.filter { it.id > lastId }
+            if (unsummarized.size < ChatMemoryHelper.SUMMARY_TRIGGER_COUNT) return@launch
+
+            val prevSummary = existing?.let { ChatCrypto.decryptStringOrLegacy(it.encryptedContent) }.orEmpty()
+            val readablePairs = unsummarized.mapNotNull { msg ->
+                val plain = ChatCrypto.decryptStringOrLegacy(msg.text) ?: return@mapNotNull null
+                msg.role to plain
+            }
+            if (readablePairs.isEmpty()) return@launch
+
+            val prompt = AiPrompts.chatSummaryPrompt(prevSummary, readablePairs)
+            when (val res = gemini.summarizeChatMemory(settings, moduleKey, prompt)) {
+                is GeminiResult.Success -> {
+                    val newSummary = res.data.trim().take(900)
+                    if (newSummary.isNotBlank()) {
+                        dao.upsertChatMemory(
+                            ChatMemoryEntity(
+                                memoryKey = summaryKey,
+                                encryptedContent = ChatCrypto.encryptString(newSummary),
+                                summarizedUpToMsgId = unsummarized.maxOf { it.id },
+                                updatedAtMs = System.currentTimeMillis(),
+                            )
+                        )
+                    }
+                }
+                is GeminiResult.Error -> Unit
+            }
+        }
+    }
+
+    fun deleteSingleChatPhoto(photoId: String) {
+        viewModelScope.launch {
+            val photo = dao.getChatPhotoById(photoId) ?: return@launch
+            chatPhotoVault.deleteEncryptedFile(photo.encryptedFilePath)
+            dao.detachPhotoFromMessages(photoId)
+            dao.deleteChatPhotoById(photoId)
+            val map = _decryptedChatPhotoBytes.value.toMutableMap()
+            map.remove(photoId)
+            _decryptedChatPhotoBytes.value = map
+            if (_askAiState.value.referencedPhotoId == photoId) {
+                _askAiState.value = _askAiState.value.copy(referencedPhotoId = null)
+            }
+            showMessage("${photo.label} deleted from encrypted storage.")
+        }
+    }
+
     fun clearModuleChat(moduleKey: String) {
-        viewModelScope.launch { dao.clearChatForModule(moduleKey) }
+        viewModelScope.launch {
+            val photos = dao.getChatPhotosForModuleOnce(moduleKey)
+            val map = _decryptedChatPhotoBytes.value.toMutableMap()
+            photos.forEach { p ->
+                chatPhotoVault.deleteEncryptedFile(p.encryptedFilePath)
+                map.remove(p.id)
+            }
+            _decryptedChatPhotoBytes.value = map
+            dao.clearChatPhotosForModule(moduleKey)
+            dao.clearChatForModule(moduleKey)
+            dao.deleteChatMemory(ChatMemoryHelper.summaryKeyFor(moduleKey))
+            if (_askAiState.value.module.key == moduleKey) {
+                _askAiState.value = _askAiState.value.copy(pendingPhotoUri = null, referencedPhotoId = null)
+            }
+            showMessage("This chat's messages, summary, and photos were deleted.")
+        }
+    }
+
+    fun deleteAllChatMemory() {
+        viewModelScope.launch {
+            chatPhotoVault.clearAllChatVaultFiles()
+            _decryptedChatPhotoBytes.value = emptyMap()
+            dao.clearAllChatPhotos()
+            dao.clearChats()
+            dao.clearAllChatMemory()
+            _askAiState.value = _askAiState.value.copy(pendingPhotoUri = null, referencedPhotoId = null, showPhotoNotice = true)
+            showMessage("All chat memory, summaries, About me, and chat photos deleted.")
+        }
     }
 
     fun addReplyToDailyTasks(moduleTitle: String, replyText: String) {
@@ -1207,10 +1577,14 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             ReminderHelper.cancelDailyReminder(app)
             photoVault.clearAllVaultFiles()
+            chatPhotoVault.clearAllChatVaultFiles()
+            _decryptedChatPhotoBytes.value = emptyMap()
             dao.clearPhotos()
             dao.clearAnalyses()
             dao.clearTasks()
+            dao.clearAllChatPhotos()
             dao.clearChats()
+            dao.clearAllChatMemory()
             dao.clearMetrics()
             dao.clearWorkouts()
             dao.clearPlanExercises()

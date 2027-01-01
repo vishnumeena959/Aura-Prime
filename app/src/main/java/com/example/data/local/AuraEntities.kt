@@ -1,5 +1,6 @@
 package com.example.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -47,6 +48,8 @@ data class ChatMessageEntity(
     val role: String, // "user" or "model"
     val text: String,
     val timestampMs: Long = System.currentTimeMillis(),
+    val photoId: String? = null,
+    @ColumnInfo(defaultValue = "0") val isEncrypted: Boolean = false,
 )
 
 @Entity(tableName = "metric_logs")
@@ -117,4 +120,23 @@ data class FeatureConditionScoreEntity(
     val budgetProductsSummary: String = "",
     val notes: String = "",
     val timestampMs: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "chat_photos")
+data class ChatPhotoEntity(
+    @PrimaryKey val id: String,
+    val moduleKey: String,
+    val encryptedFilePath: String,
+    val encryptedDescription: String,
+    val label: String,
+    val fileSizeBytes: Long,
+    val timestampMs: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "chat_memory")
+data class ChatMemoryEntity(
+    @PrimaryKey val memoryKey: String, // "about_me", "summary_<moduleKey>", "meta_photo_notice_shown"
+    val encryptedContent: String,
+    val summarizedUpToMsgId: Long = 0L,
+    val updatedAtMs: Long = System.currentTimeMillis(),
 )

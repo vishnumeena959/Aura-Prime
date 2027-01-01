@@ -150,6 +150,74 @@ class AuraCoreUnitTest {
     }
 
     @Test
+    fun chatCrypto_encryptDecryptAndLegacyFallback() {
+        val keyGen = javax.crypto.KeyGenerator.getInstance("AES").apply { init(256) }
+        val testKey = keyGen.generateKey()
+        com.example.data.local.ChatCrypto.setTestKey(testKey)
+        try {
+            val plain = "Remember: sensitive skin, avoid fragrance."
+            val encrypted = com.example.data.local.ChatCrypto.encryptString(plain)
+            assertTrue(com.example.data.local.ChatCrypto.isEncryptedString(encrypted))
+            assertFalse(encrypted.contains(plain))
+            assertEquals(plain, com.example.data.local.ChatCrypto.decryptStringOrLegacy(encrypted))
+
+            // Legacy pre-migration plaintext must remain readable
+            val legacy = "Old unencrypted message"
+            assertEquals(legacy, com.example.data.local.ChatCrypto.decryptStringOrLegacy(legacy))
+
+            // Corrupted ciphertext must return null (never invent text)
+            val corrupted = com.example.data.local.ChatCrypto.ENC_STRING_PREFIX + "AAAA"
+            assertEquals(null, com.example.data.local.ChatCrypto.decryptStringOrLegacy(corrupted))
+
+            // Binary photo roundtrip
+            val fakeJpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 1, 2, 3, 4, 0xFF.toByte(), 0xD9.toByte())
+            val encBytes = com.example.data.local.ChatCrypto.encryptBytes(fakeJpeg)
+            val decBytes = com.example.data.local.ChatCrypto.decryptBytes(encBytes)
+            assertTrue(fakeJpeg.contentEquals(decBytes))
+        } finally {
+            com.example.data.local.ChatCrypto.setTestKey(null)
+        }
+    }
+
+    @Test
+    fun chatMemoryHelper_resendAndHonestyRules() {
+        val p1 = com.example.data.local.DecryptedChatPhoto("p1", "skin", "/enc/1.enc", "Photo 1", "Mild redness on cheeks", 1000L, true)
+        val p2 = com.example.data.local.DecryptedChatPhoto("p2", "skin", "/enc/2.enc", "Photo 2", "Calmer skin tone", 2000L, true)
+
+        // General text turn should NOT resend old photos
+        val none = com.example.data.local.ChatMemoryHelper.selectPhotosToResend("What moisturizer should I use?", listOf(p1, p2), false)
+        assertTrue(none.photosToResend.isEmpty())
+        assertEquals(null, none.availabilityNote)
+
+        // Explicit compare with new photo should resend latest previous photo
+        val cmpNew = com.example.data.local.ChatMemoryHelper.selectPhotosToResend("Compare with my previous photo", listOf(p1, p2), true)
+        assertEquals(listOf("p2"), cmpNew.photosToResend.map { it.id })
+
+        // Explicit missing photo index must NOT invent — must return availability note
+        val missing = com.example.data.local.ChatMemoryHelper.selectPhotosToResend("Check photo 5", listOf(p1, p2), false)
+        assertTrue(missing.photosToResend.isEmpty())
+        assertTrue(missing.availabilityNote?.contains("Photo 5") == true && missing.availabilityNote?.contains("NOT available") == true)
+
+        // Compare when zero photos exist must state clearly
+        val emptyCompare = com.example.data.local.ChatMemoryHelper.selectPhotosToResend("Compare before and after", emptyList(), false)
+        assertTrue(emptyCompare.photosToResend.isEmpty())
+        assertTrue(emptyCompare.availabilityNote?.contains("NO earlier chat photos") == true)
+
+        // Strip [[PHOTO_DESC: ...]] tag cleanly
+        val parsed = com.example.data.local.ChatMemoryHelper.parsePhotoDescriptionTag(
+            "Keep using gentle cleanser.\n[[PHOTO_DESC: Front-facing cheek photo in indoor lighting]]"
+        )
+        assertEquals("Keep using gentle cleanser.", parsed.visibleText)
+        assertEquals("Front-facing cheek photo in indoor lighting", parsed.photoDescription)
+
+        // Prompt must include strict anti-hallucination rule and separate chat history note
+        val sys = AiPrompts.askAiSystemInstruction(AiModule.SKIN, UserSettings(), hasNewPhotoAttached = true)
+        assertTrue(sys.contains("NEVER invent", ignoreCase = true))
+        assertTrue(sys.contains("separate per chat", ignoreCase = true))
+        assertTrue(sys.contains("[[PHOTO_DESC:"))
+    }
+
+    @Test
     fun themeAccentsAndBrands_resolveSafely() {
         assertEquals(AccentOption.GOLD, AccentOption.fromId("unknown"))
         assertEquals(AccentOption.EMERALD, AccentOption.fromId("emerald"))

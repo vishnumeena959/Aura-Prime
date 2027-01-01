@@ -133,6 +133,14 @@ private fun AuraPrimeRoot(vm: AuraViewModel) {
     val askAiMessages by remember(askAiState.module) {
         vm.observeChat(askAiState.module.key)
     }.collectAsState(initial = emptyList())
+    val askAiPhotos by remember(askAiState.module) {
+        vm.observeChatPhotos(askAiState.module.key)
+    }.collectAsState(initial = emptyList())
+    val askAiSummary by remember(askAiState.module) {
+        vm.observeChatSummary(askAiState.module.key)
+    }.collectAsState(initial = "")
+    val aboutMeMemory by vm.aboutMeMemory.collectAsStateWithLifecycle()
+    val chatPhotoBytes by vm.decryptedChatPhotoBytes.collectAsStateWithLifecycle()
 
     var showSplash by remember { mutableStateOf(true) }
     var showSettings by remember { mutableStateOf(false) }
@@ -357,12 +365,25 @@ private fun AuraPrimeRoot(vm: AuraViewModel) {
     AskAiBottomSheet(
         state = askAiState,
         messages = askAiMessages,
+        chatPhotos = askAiPhotos,
+        photoBytesCache = chatPhotoBytes,
+        aboutMe = aboutMeMemory,
+        runningSummary = askAiSummary,
         activeModel = settings.effectiveModelFor(askAiState.module.key),
         hasApiKey = settings.hasApiKey,
+        createCameraUri = { vm.createChatCameraUri().first },
+        onLoadPhotoBytes = { id, path -> vm.loadChatPhotoBytes(id, path) },
+        onSelectPendingPhoto = { vm.setAskAiPendingPhoto(it) },
+        onSelectReferencedPhoto = { vm.setAskAiReferencedPhoto(it) },
+        onDismissPhotoNotice = { vm.dismissPhotoNotice() },
+        onSaveAboutMe = { vm.saveAboutMeMemory(it) },
+        onDeleteAboutMe = { vm.deleteAboutMeMemory() },
+        onDeleteSinglePhoto = { vm.deleteSingleChatPhoto(it) },
         onDismiss = { vm.closeAskAi() },
         onSend = { vm.sendAskAiMessage(it) },
         onAddToTasks = { reply -> vm.addReplyToDailyTasks(askAiState.module.title, reply) },
         onClearChat = { vm.clearModuleChat(askAiState.module.key) },
+        onDeleteAllMemory = { vm.deleteAllChatMemory() },
         onOpenSettings = { showSettings = true },
     )
 }

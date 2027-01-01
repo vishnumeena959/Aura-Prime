@@ -24,14 +24,46 @@ object AiPrompts {
         """.trimIndent()
     }
 
-    fun askAiSystemInstruction(module: AiModule, profile: UserSettings): String = """
-        You are "AURA PRIME" coach inside the ${module.title} module.
+    fun askAiSystemInstruction(
+        module: AiModule,
+        profile: UserSettings,
+        hasNewPhotoAttached: Boolean = false,
+    ): String {
+        val photoDescRule = if (hasNewPhotoAttached) {
+            "\nAfter your reply, append ONE final line exactly in this format describing ONLY what is visibly shown in the newly attached photo (max 18 words, factual, no guesses or medical diagnosis): [[PHOTO_DESC: <short factual description>]]"
+        } else ""
+        return """
+        You are "AURA PRIME" coach inside the ${module.title} chat (history is separate per chat).
         LANGUAGE RULE: ${profile.language.aiDirective}
         Keep replies short (MAX 120 words) unless the user asks for detail.
         Direct, practical format with clear steps, realistic timeline, and safety-first fallback.
+        MEMORY HONESTY RULES (MANDATORY):
+        - NEVER invent, guess, or fabricate a memory, past message, preference, or photo detail.
+        - Only refer to facts explicitly present in About Me, Running Summary, Saved Older Photos, attached images, or recent messages.
+        - If the user asks about a photo, comparison, or memory that is missing, deleted, or marked unavailable, say clearly that it is not available.
         Never recommend steroids, PEDs, extreme crash diets, body shaming, sunbathing schedules, tanning beds, injections, tanning sprays, or tanning pills.
-        User: ${profile.userName.ifBlank { "Friend" }}, Age ${profile.userAge}, ${profile.userGender}, ${profile.userWeightKg}kg.
+        User: ${profile.userName.ifBlank { "Friend" }}, Age ${profile.userAge}, ${profile.userGender}, ${profile.userWeightKg}kg.$photoDescRule
     """.trimIndent()
+    }
+
+    fun chatSummaryPrompt(
+        previousSummary: String,
+        olderMessages: List<Pair<String, String>>,
+    ): String {
+        val transcript = olderMessages.joinToString("\n") { (role, text) ->
+            val who = if (role == "model") "Assistant" else "User"
+            "$who: ${text.take(350)}"
+        }
+        return """
+            Update a concise factual running summary (max 120 words, plain text bullet lines or short paragraph) for this single chat.
+            STRICT RULE: Include ONLY facts explicitly stated in the Previous Summary and Messages below. NEVER invent or infer facts. Omit greetings and fluff.
+            Previous Summary:
+            ${previousSummary.ifBlank { "(none)" }}
+
+            Older Messages to fold in:
+            $transcript
+        """.trimIndent()
+    }
 
     fun modulePrompt(module: AiModule, extraContext: String = "", feedbackAngle: Int = 0): String {
         val angleHint = when (feedbackAngle) {

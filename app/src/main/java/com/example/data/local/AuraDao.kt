@@ -82,6 +82,50 @@ interface AuraDao {
     @Query("DELETE FROM chat_messages WHERE moduleKey = :moduleKey")
     suspend fun clearChatForModule(moduleKey: String)
 
+    @Query("UPDATE chat_messages SET photoId = NULL WHERE photoId = :photoId")
+    suspend fun detachPhotoFromMessages(photoId: String)
+
+    // Chat Photos (encrypted per-chat attachments)
+    @Query("SELECT * FROM chat_photos WHERE moduleKey = :moduleKey ORDER BY timestampMs ASC")
+    fun observeChatPhotosForModule(moduleKey: String): Flow<List<ChatPhotoEntity>>
+
+    @Query("SELECT * FROM chat_photos WHERE moduleKey = :moduleKey ORDER BY timestampMs ASC")
+    suspend fun getChatPhotosForModuleOnce(moduleKey: String): List<ChatPhotoEntity>
+
+    @Query("SELECT * FROM chat_photos WHERE id = :id LIMIT 1")
+    suspend fun getChatPhotoById(id: String): ChatPhotoEntity?
+
+    @Query("SELECT * FROM chat_photos ORDER BY timestampMs ASC")
+    suspend fun getAllChatPhotosOnce(): List<ChatPhotoEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertChatPhoto(photo: ChatPhotoEntity)
+
+    @Query("DELETE FROM chat_photos WHERE id = :id")
+    suspend fun deleteChatPhotoById(id: String)
+
+    @Query("DELETE FROM chat_photos WHERE moduleKey = :moduleKey")
+    suspend fun clearChatPhotosForModule(moduleKey: String)
+
+    @Query("DELETE FROM chat_photos")
+    suspend fun clearAllChatPhotos()
+
+    // Chat Memory (encrypted running summaries + About me + one-time notice flag)
+    @Query("SELECT * FROM chat_memory WHERE memoryKey = :key LIMIT 1")
+    fun observeChatMemory(key: String): Flow<ChatMemoryEntity?>
+
+    @Query("SELECT * FROM chat_memory WHERE memoryKey = :key LIMIT 1")
+    suspend fun getChatMemoryOnce(key: String): ChatMemoryEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertChatMemory(memory: ChatMemoryEntity)
+
+    @Query("DELETE FROM chat_memory WHERE memoryKey = :key")
+    suspend fun deleteChatMemory(key: String)
+
+    @Query("DELETE FROM chat_memory")
+    suspend fun clearAllChatMemory()
+
     // Metrics
     @Query("SELECT * FROM metric_logs WHERE metricType = :type ORDER BY timestampMs ASC")
     fun observeMetricsByType(type: String): Flow<List<MetricLogEntity>>

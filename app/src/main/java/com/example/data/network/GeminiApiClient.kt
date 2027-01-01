@@ -141,6 +141,7 @@ class GeminiApiClient(private val context: Context) {
         history: List<Pair<String, String>>,
         newMessage: String,
         photoBase64: String? = null,
+        attachedImages: List<Pair<String, String>> = emptyList(),
     ): GeminiResult<String> = withContext(Dispatchers.IO) {
         val apiKey = settings.apiKey.trim()
         if (apiKey.isBlank()) {
@@ -152,10 +153,11 @@ class GeminiApiClient(private val context: Context) {
         val modelId = settings.effectiveModelFor(moduleKey)
         val contents = JSONArray()
 
-        // Attach module context + optional photo on first turn
+        // Attach memory + module context + optional module scan photo on first turn
         val firstParts = JSONArray().apply {
-            put(JSONObject().put("text", "Module Context (use this automatically, don't ask user to repeat):\n$contextSummary"))
+            put(JSONObject().put("text", contextSummary))
             if (!photoBase64.isNullOrBlank()) {
+                put(JSONObject().put("text", "Saved module baseline photo:"))
                 put(JSONObject().apply {
                     put("inline_data", JSONObject().apply {
                         put("mime_type", "image/jpeg")
@@ -170,7 +172,7 @@ class GeminiApiClient(private val context: Context) {
         })
         contents.put(JSONObject().apply {
             put("role", "model")
-            put("parts", JSONArray().put(JSONObject().put("text", "Samajh gaya bhai, context aur profile load ho gaya. Bolo kya poochna hai.")))
+            put("parts", JSONArray().put(JSONObject().put("text", "Understood. I will use only the provided chat memory, context, and attached images without inventing anything.")))
         })
 
         history.takeLast(10).forEach { (role, text) ->
@@ -179,9 +181,24 @@ class GeminiApiClient(private val context: Context) {
                 put("parts", JSONArray().put(JSONObject().put("text", text)))
             })
         }
+
+        val latestParts = JSONArray().apply {
+            put(JSONObject().put("text", newMessage))
+            attachedImages.forEach { (label, b64) ->
+                if (b64.isNotBlank()) {
+                    put(JSONObject().put("text", "Attached image — $label:"))
+                    put(JSONObject().apply {
+                        put("inline_data", JSONObject().apply {
+                            put("mime_type", "image/jpeg")
+                            put("data", b64)
+                        })
+                    })
+                }
+            }
+        }
         contents.put(JSONObject().apply {
             put("role", "user")
-            put("parts", JSONArray().put(JSONObject().put("text", newMessage)))
+            put("parts", latestParts)
         })
 
         val payload = JSONObject().apply {
@@ -192,6 +209,32 @@ class GeminiApiClient(private val context: Context) {
             put("generationConfig", JSONObject().apply {
                 put("temperature", settings.temperature.toDouble())
                 put("maxOutputTokens", settings.maxOutputTokens.coerceAtMost(1024))
+            })
+        }
+        executeRequest(apiKey, modelId, payload)
+    }
+
+    suspend fun summarizeChatMemory(
+        settings: UserSettings,
+        moduleKey: String,
+        prompt: String,
+    ): GeminiResult<String> = withContext(Dispatchers.IO) {
+        val apiKey = settings.apiKey.trim()
+        if (apiKey.isBlank()) {
+            return@withContext GeminiResult.Error("API key missing.", GeminiErrorType.MISSING_KEY)
+        }
+        if (!isOnline()) {
+            return@withContext GeminiResult.Error("Offline.", GeminiErrorType.OFFLINE)
+        }
+        val modelId = settings.effectiveModelFor(moduleKey)
+        val payload = JSONObject().apply {
+            put("contents", JSONArray().put(JSONObject().apply {
+                put("role", "user")
+                put("parts", JSONArray().put(JSONObject().put("text", prompt)))
+            }))
+            put("generationConfig", JSONObject().apply {
+                put("temperature", 0.2)
+                put("maxOutputTokens", 260)
             })
         }
         executeRequest(apiKey, modelId, payload)
